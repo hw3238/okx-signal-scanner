@@ -9,6 +9,7 @@ import { AccountCard } from './AccountCard';
 import { AdminDashboard } from './AdminDashboard';
 import type { AccountAuthApi } from '../hooks/useAccountAuth';
 import { SurgeExplorer } from './SurgeExplorer';
+import { PeakShortRadar } from './PeakShortRadar';
 import { statusBadge } from '../lib/autotrade';
 import type { Exchange } from '../lib/exchange';
 import { EngineTab } from './EngineTab';
@@ -42,6 +43,7 @@ export type MenuView =
   | 'heatmap'
   | 'backtestLab'
   | 'surge'
+  | 'peakShort'
   | 'whale'
   | 'news'
   | 'magnet'
@@ -148,6 +150,15 @@ const GROUPS: Array<{ key: Exclude<CategoryKey, 'all'>; title: string; items: Me
         tag: '바닥 반전 · 100점',
         hot: true,
         keywords: '바닥 반전 급등 매집 다이버전스 스윕',
+      },
+      {
+        key: 'peakShort',
+        emoji: '🪂',
+        title: '고점 숏 탐지기',
+        desc: '급등 고점 꺾임 6요건으로 숏 타점·TP·손절 자동 계산',
+        tag: '고점 숏 · 100점',
+        hot: true,
+        keywords: '고점 숏 숏치기 급등 꺾임 슈팅스타 다이버전스 펀딩 과열',
       },
       {
         key: 'spike',
@@ -289,6 +300,7 @@ const TITLES: Record<MenuView, string> = {
   heatmap: '전 종목 마켓 히트맵',
   backtestLab: '나만의 전략 백테스트 랩',
   surge: '급등 탐색기',
+  peakShort: '고점 숏 탐지기',
   whale: '고래 체결 테이프',
   news: '실시간 코인 뉴스',
   magnet: '청산 자석 레이더',
@@ -376,6 +388,15 @@ export function MenuTab({
         {view === 'backtestLab' && <BacktestLab state={state} />}
         {view === 'surge' && (
           <SurgeExplorer exchange={exchange} state={state} account={account} autoTrade={autoTrade} />
+        )}
+        {view === 'peakShort' && (
+          <PeakShortRadar
+            exchange={exchange}
+            state={state}
+            account={account}
+            autoTrade={autoTrade}
+            onOpenWalls={openWalls}
+          />
         )}
         {view === 'whale' && <WhaleTapeTab exchange={exchange} state={state} />}
         {view === 'news' && <NewsTab />}

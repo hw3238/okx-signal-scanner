@@ -44,6 +44,20 @@ import {
 } from '../src/engine/spikeRadar';
 import { labLevels, maxDrawdown, resolveLabTrade, runLab, summarizeLab, type LabTrade } from '../src/engine/backtestLab';
 import { buildHeatCells, heatSectorOf, heatTone, layoutTreemap } from '../src/engine/heatmap';
+import type { Candle, Contract, Ticker } from '../src/engine/types';
+import {
+  matchPeakShortFilter,
+  peakShortPlanLines,
+  peakShortSignal,
+  peakShortUniverse,
+  PEAK_SHORT_MAX_SCORE,
+  PEAK_SHORT_REQ_META,
+  rankPeakShortPicks,
+  scorePeakShort,
+  swingHighIndexes,
+  vwapOf,
+  type PeakShortPick,
+} from '../src/engine/peakShort';
 
 let pass = 0;
 const fails: string[] = [];
@@ -286,6 +300,261 @@ check(
   lab.trades.every((t) => t.result === 'open' || (t.side === 'long' ? t.stop < t.entry && t.target > t.entry : t.stop > t.entry && t.target < t.entry)) &&
     lab.trades.filter((t) => t.result === 'loss').every((t) => t.r < -1),
   `수수료 ${lab.feePct}%`,
+);
+
+/* 12) v1.1.1 신규 — 🪂 고점 숏 탐지 엔진 */
+interface PSBar {
+  /** 전봉 종가 대비 등락률(%) */
+  r: number;
+  v: number;
+  /** 위꼬리(%) */
+  wu?: number;
+  /** 아래꼬리(%) */
+  wd?: number;
+}
+
+function psCandles(bars: PSBar[], start = 100, t0 = 1_700_000_000_000): Candle[] {
+  let prev = start;
+  return bars.map((b, i) => {
+    const o = prev;
+    const c = o * (1 + b.r / 100);
+    const h = Math.max(o, c) * (1 + (b.wu ?? 0.12) / 100);
+    const l = Math.min(o, c) * (1 - (b.wd ?? 0.12) / 100);
+    prev = c;
+    return { t: t0 + i * 3_600_000, o, h, l, c, v: b.v };
+  });
+}
+
+function psTicker(last: number, patch: Partial<Ticker> = {}): Ticker {
+  return {
+    symbol: 'PUMPUSDT',
+    last,
+    change24h: 38,
+    quoteVolume: 80_000_000,
+    fundingRate: 0.03,
+    high24h: last * 1.05,
+    low24h: last * 0.6,
+    openInterestBase: (0.4 * 80_000_000) / last,
+    ...patch,
+  };
+}
+
+const psFlatBtc = psCandles(
+  Array.from({ length: 200 }, (_, i) => ({ r: i % 40 === 0 ? 0.4 : 0, v: 100 })),
+  50_000,
+);
+
+/** 급등 고점형 — 횡보 → 완만 상승 → 수직 급등 → 윗꼬리 슈팅스타(거래량 폭발) → 2봉 하락 */
+function peakBars(extraDrop = 0): PSBar[] {
+  const bars: PSBar[] = [];
+  for (let i = 0; i < 56; i++) bars.push({ r: i % 2 === 0 ? 0.1 : -0.1, v: 800 });
+  for (let i = 0; i < 45; i++) bars.push({ r: 0.7, v: 900 });
+  for (let i = 0; i < 18; i++) bars.push({ r: 2.4, v: 2600 });
+  // 고점 슈팅스타 — 직전 고점을 윗꼬리로 찌르고 종가는 봉 하단(직전 양봉 장악은 아님)
+  bars.push({ r: 0.4, v: 9000, wu: 3.2, wd: 0.35 });
+  bars.push({ r: -0.6, v: 2600 });
+  bars.push({ r: -0.4, v: 1800 });
+  for (let i = 0; i < extraDrop; i++) bars.push({ r: -1.6, v: 2200 });
+  return bars;
+}
+
+/** 횡보형 — 급등도 과열도 없는 종목 */
+function calmBars(): PSBar[] {
+  const bars: PSBar[] = [];
+  for (let i = 0; i < 130; i++) bars.push({ r: i % 2 === 0 ? 0.12 : -0.11, v: 900 });
+  return bars;
+}
+
+function psPickOf(bars: PSBar[], patch: Partial<Ticker> = {}, extra: Partial<Parameters<typeof scorePeakShort>[0]> = {}): PeakShortPick | null {
+  const candles1h = psCandles(bars);
+  const last = candles1h[candles1h.length - 1].c;
+  return scorePeakShort({
+    symbol: 'PUMPUSDT',
+    base: 'PUMP',
+    candles1h,
+    candles15m: null,
+    ticker: psTicker(last, patch),
+    btc1h: psFlatBtc,
+    funding8h: 0.03,
+    decimals: 4,
+    equity: 500,
+    ...extra,
+  });
+}
+
+const psReq = (p: PeakShortPick, key: string) => p.reqs.find((r) => r.key === key)!;
+
+check('고점 숏: 가중치 합 = 100점', PEAK_SHORT_MAX_SCORE === 100 && PEAK_SHORT_REQ_META.reduce((a, r) => a + r.weight, 0) === 100);
+check(
+  '고점 숏: 요건 순서 = 이격 → 꺾임 → 모멘텀 → 거래량 → 펀딩 → 단독',
+  PEAK_SHORT_REQ_META.map((r) => r.key).join(',') ===
+    'surgeStretch,peakRejection,rsiExhaustion,volumeClimax,fundingHeat,soloPump',
+  PEAK_SHORT_REQ_META.map((r) => `${r.no}${r.label}(${r.weight})`).join(' '),
+);
+
+const peakPick = psPickOf(peakBars())!;
+check('고점 숏: 결과 생성', !!peakPick);
+check('고점 숏: 6요건 전부 구성', peakPick.reqs.length === 6);
+check(
+  '고점 숏: 5/6 이상 충족',
+  peakPick.passed >= 5,
+  peakPick.reqs.map((r) => `${r.label}${r.state === 'pass' ? '✓' : r.state === 'partial' ? '△' : '✕'}(${r.credit.toFixed(2)})`).join(' '),
+);
+check('고점 숏: 75점 이상', peakPick.score >= 75, `${peakPick.score}점`);
+check('고점 숏: 유망(prime)', peakPick.prime, `late ${peakPick.late} · ${peakPick.passed}/6 · ${peakPick.plan.rr1.toFixed(2)}R`);
+check('고점 숏: 늦은 숏 아님', !peakPick.late, `고점 대비 -${peakPick.pullbackPct.toFixed(1)}%`);
+check(
+  '고점 숏: 총점 = Σ(가중치×신용도) × (1 − 늦음 감점)',
+  peakPick.score === Math.round(peakPick.reqs.reduce((a, r) => a + r.weight * r.credit, 0) * (1 - 0.5 * peakPick.lateHeat)),
+);
+check(
+  '고점 숏: 근거 문구에 NaN 없음',
+  ![peakPick.headline, ...peakPick.reqs.map((r) => `${r.value}${r.detail}${r.headline}`), ...peakPick.warnings].some((s) => /NaN|undefined|Infinity/.test(s)),
+  peakPick.headline,
+);
+
+/* 플랜 — 숏은 손절 > 진입 > TP1 > TP2 */
+const pp = peakPick.plan;
+check('고점 숏 플랜: 손절 > 진입 > TP1 > TP2', pp.stop > pp.entry && pp.entry > pp.tp1 && pp.tp1 > pp.tp2, `${pp.stop} > ${pp.entry} > ${pp.tp1} > ${pp.tp2}`);
+check('고점 숏 플랜: 손절은 직전 고점 위', pp.stop >= peakPick.peak && pp.stopBasis !== 'cap', `손절 ${pp.stop.toPrecision(5)} ≥ 고점 ${peakPick.peak.toPrecision(5)} (${pp.stopBasis})`);
+check('고점 숏 플랜: 손절 폭 0.4~10%', pp.riskPct >= 0.39 && pp.riskPct <= 10.01, `${pp.riskPct.toFixed(2)}%`);
+check('고점 숏 플랜: 손익비 1.3R 이상', pp.rr1 >= 1.3, `TP1 ${pp.rr1.toFixed(2)}R · TP2 ${pp.rr2.toFixed(2)}R`);
+check('고점 숏 플랜: 2차 목표가 1차보다 깊다', pp.rr2 > pp.rr1, `${pp.rr1.toFixed(2)} → ${pp.rr2.toFixed(2)}`);
+check('고점 숏 플랜: 레버리지 2~100x', pp.leverage >= 2 && pp.leverage <= 100, `${pp.leverage}x · 안전마진 ${pp.safeMax}x`);
+check('고점 숏 플랜: TP1 근거 표기', ['ema20', 'fib382', 'fib500', 'minRR'].includes(pp.tp1Basis), `${pp.tp1Basis} · ${pp.tp2Basis}`);
+check('고점 숏 플랜: 승률 등가값 46% 이상(자동매매 최소 승률 45%)', peakPick.qualityWinRate >= 46);
+
+/* 요건별 근거 */
+check('① 이격: 급등형 Pass', psReq(peakPick, 'surgeStretch').state === 'pass', psReq(peakPick, 'surgeStretch').detail);
+check('① 이격: 24h·EMA·VWAP 수치 표기', /24h .*EMA20 .*VWAP/.test(psReq(peakPick, 'surgeStretch').detail));
+check('② 꺾임: 윗꼬리·스윕 Pass', psReq(peakPick, 'peakRejection').state === 'pass', psReq(peakPick, 'peakRejection').detail);
+check('③ 모멘텀: RSI 과열 꺾임 Pass', psReq(peakPick, 'rsiExhaustion').state === 'pass', psReq(peakPick, 'rsiExhaustion').detail);
+check('④ 거래량: 클라이맥스 Pass', psReq(peakPick, 'volumeClimax').state === 'pass', psReq(peakPick, 'volumeClimax').detail);
+check('⑤ 펀딩: +0.03% 과열 Pass', psReq(peakPick, 'fundingHeat').state === 'pass', psReq(peakPick, 'fundingHeat').value);
+check('⑥ 단독 급등: BTC 대비 아웃퍼폼 Pass', psReq(peakPick, 'soloPump').state === 'pass', psReq(peakPick, 'soloPump').detail);
+
+/* 펀딩 미확인 — 0% 로 단정하지 않는다 */
+const noFunding = psPickOf(peakBars(), {}, { funding8h: null })!;
+check(
+  '⑤ 펀딩 미확인: 부분 점수 · 통과로 세지 않음',
+  psReq(noFunding, 'fundingHeat').state === 'partial' && psReq(noFunding, 'fundingHeat').value === '확인 불가',
+  psReq(noFunding, 'fundingHeat').detail,
+);
+check('⑤ 펀딩 미확인: 경고 문구', noFunding.warnings.some((w) => /펀딩/.test(w)), noFunding.warnings.join(' / '));
+
+/* 횡보형 — 점수 낮음 */
+const calm = psPickOf(calmBars(), { change24h: 1.8, fundingRate: 0.004, quoteVolume: 5_000_000 }, { funding8h: 0.004 })!;
+check('횡보형: 점수 30점 미만', calm.score < 30, `${calm.score}점`);
+check('횡보형: 유망 아님', !calm.prime);
+check('횡보형: 꺾임 요건 미충족', psReq(calm, 'peakRejection').state !== 'pass', psReq(calm, 'peakRejection').value);
+check('횡보형: 급등형보다 훨씬 낮은 점수', peakPick.score - calm.score >= 50, `${peakPick.score} vs ${calm.score}`);
+
+/* 늦은 숏 — 고점에서 12% 밀린 뒤에는 감점·prime 제외 */
+const latePick = psPickOf(peakBars(8))!;
+check('늦은 숏: late 플래그', latePick.late, `고점 대비 -${latePick.pullbackPct.toFixed(1)}% · heat ${latePick.lateHeat.toFixed(2)}`);
+check('늦은 숏: 점수가 원형보다 낮다', latePick.score < peakPick.score, `${latePick.score} < ${peakPick.score}`);
+check('늦은 숏: 유망 아님', !latePick.prime);
+check('늦은 숏: 경고 문구', latePick.warnings.some((w) => /밀렸|늦은/.test(w)), latePick.warnings[0] ?? '');
+
+/* 유니버스 — 24h 양수 + 거래대금, 상승률 순 */
+const uniContracts: Contract[] = ['AAAUSDT', 'BBBUSDT', 'CCCUSDT', 'DDDUSDT', 'EEEUSDT'].map((symbol) => ({
+  symbol,
+  base: symbol.replace('USDT', ''),
+  asset: 'crypto' as const,
+  isRwa: false,
+  decimals: 4,
+  priceEndStep: 1,
+  minTradeNum: 1,
+  volumePlace: 0,
+  sizeMultiplier: 1,
+  maxLever: 50,
+}));
+const uniTickers: Ticker[] = [
+  { symbol: 'AAAUSDT', last: 1, change24h: 32, quoteVolume: 9_000_000, fundingRate: 0, high24h: 1, low24h: 1 },
+  { symbol: 'BBBUSDT', last: 1, change24h: 12, quoteVolume: 5_000_000, fundingRate: 0, high24h: 1, low24h: 1 },
+  { symbol: 'CCCUSDT', last: 1, change24h: -9, quoteVolume: 50_000_000, fundingRate: 0, high24h: 1, low24h: 1 },
+  { symbol: 'DDDUSDT', last: 1, change24h: 55, quoteVolume: 400_000, fundingRate: 0, high24h: 1, low24h: 1 },
+  { symbol: 'EEEUSDT', last: 1, change24h: 4, quoteVolume: 30_000_000, fundingRate: 0, high24h: 1, low24h: 1 },
+];
+const uni = peakShortUniverse(uniContracts, uniTickers);
+check('유니버스: 하락·저거래대금 제외', uni.eligible === 3 && uni.rows.length === 3, uni.rows.map((r) => r.base).join(','));
+check('유니버스: 24h 상승률 내림차순', uni.rows.map((r) => r.base).join(',') === 'AAA,BBB,EEE', uni.rows.map((r) => `${r.base}${r.ticker.change24h}`).join(' '));
+check('유니버스: 최소 거래대금 $1M', uni.minVolume === 1_000_000 && uniTickers[3].quoteVolume < uni.minVolume);
+const capped = peakShortUniverse(uniContracts, uniTickers, { limit: 2 });
+check('유니버스: 조회 상한(40~60) 적용', capped.rows.length === 2 && capped.eligible === 3);
+
+/* 정렬·필터 */
+const ranked = rankPeakShortPicks([calm, latePick, peakPick]);
+check('정렬: 늦은 숏 뒤로 · 점수 높은 순', ranked[0].symbol === peakPick.symbol && ranked[ranked.length - 1].late);
+const byChange = rankPeakShortPicks([calm, peakPick], 'change');
+check('정렬: 24h 급등률순', byChange[0].change24h >= byChange[1].change24h);
+const byRR = rankPeakShortPicks([calm, peakPick], 'rr');
+check('정렬: 손익비순', byRR[0].plan.rr1 >= byRR[1].plan.rr1);
+check(
+  '필터: 전체/고득점/꺾임/펀딩/다이버전스',
+  matchPeakShortFilter(peakPick, 'all') &&
+    matchPeakShortFilter(peakPick, 'high') &&
+    matchPeakShortFilter(peakPick, 'rejection') &&
+    matchPeakShortFilter(peakPick, 'funding') &&
+    !matchPeakShortFilter(calm, 'high') &&
+    !matchPeakShortFilter(calm, 'rejection'),
+);
+
+/* 복사·주문 변환 */
+const lines = peakShortPlanLines(peakPick);
+check('복사: 숏 진입·TP1·TP2·손절·손익비 문구', /숏 진입 .+ · TP1 .+ · TP2 .+ · 손절 .+ · 손익비 1 :/.test(lines.text), lines.text.replace(/\n/g, ' / '));
+check('복사: 가격에 천단위 콤마 없음', !/,/.test(lines.text) || !/\d,\d/.test(lines.text));
+const sig = peakShortSignal(peakPick, { priceEndStep: 1 });
+check('시그널: side=short·target=TP1·stop=손절', sig.side === 'short' && sig.target === pp.tp1 && sig.stop === pp.stop && sig.entry === pp.entry);
+check('시그널: 손익비·레버리지 그대로', sig.rr === pp.rr1 && sig.leverage === pp.leverage && sig.winRate === peakPick.qualityWinRate);
+check('시그널: 태그에 고점 숏', sig.tags.includes('고점 숏'));
+
+/* 실 API — 실제 OKX 급등 코인으로 점수화 */
+const liveContracts = contracts;
+const liveUni = peakShortUniverse(liveContracts, tickers, { limit: 8 });
+check('실 API: 고점 숏 유니버스(24h 상승 코인)', liveUni.rows.length >= 3 && liveUni.rows.every((r) => r.ticker.change24h > 0), `${liveUni.eligible}개 중 ${liveUni.rows.length}개 조회`);
+const livePicks: PeakShortPick[] = [];
+for (const row of liveUni.rows.slice(0, 4)) {
+  if (livePicks.length >= 3) break;
+  try {
+    const c1h = await fetchCandles(row.symbol, '1H', 200);
+    const info = await fetchFundingOne(row.symbol, true);
+    const pick = scorePeakShort({
+      symbol: row.symbol,
+      base: row.base,
+      candles1h: c1h,
+      candles15m: null,
+      ticker: row.ticker,
+      btc1h: candles,
+      funding8h: info ? info.rate * (8 / (info.interval || 8)) : null,
+      decimals: row.decimals,
+      maxLever: row.maxLever,
+      equity: 1000,
+    });
+    if (pick) livePicks.push(pick);
+  } catch {
+    /* 개별 종목 실패는 건너뛴다 — 유니버스 전체가 아니라 그 조회만 실패한 것 */
+  }
+}
+check('실 API: 급등 코인 3종목 점수화', livePicks.length >= 2, livePicks.map((p) => `${p.base} ${p.score}점 ${p.change24h.toFixed(1)}%`).join(' · '));
+check(
+  '실 API: 점수·플랜 유한값',
+  livePicks.every(
+    (p) =>
+      Number.isFinite(p.score) &&
+      p.score >= 0 &&
+      p.score <= 100 &&
+      Number.isFinite(p.plan.rr1) &&
+      p.plan.stop > p.plan.entry &&
+      p.plan.tp1 < p.plan.entry &&
+      p.plan.tp2 < p.plan.tp1 &&
+      p.plan.leverage >= 2,
+  ),
+  livePicks.map((p) => `${p.base} ${p.score}점 RR ${p.plan.rr1.toFixed(1)} ${p.plan.leverage}x`).join(' · '),
+);
+check(
+  '실 API: 6요건 근거 유한값',
+  livePicks.every((p) => !p.reqs.some((r) => /NaN|undefined/.test(`${r.value}${r.detail}`))),
 );
 
 console.log(`\nOKX 어댑터·인텔리전스 검증: ${pass}/${pass + fails.length} 통과`);
