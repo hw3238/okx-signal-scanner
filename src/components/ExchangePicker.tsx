@@ -1,4 +1,4 @@
-import logoUrl from '../assets/cota-okx.svg';
+import logoUrl from '../assets/cota-logo.png';
 import { EXCHANGE_ORDER, EXCHANGES, type Exchange } from '../lib/exchange';
 import { ChevronRightIcon } from './Icons';
 

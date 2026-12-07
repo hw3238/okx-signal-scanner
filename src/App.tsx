@@ -9,7 +9,7 @@ import { SettingsTab } from './components/SettingsTab';
 import type { MenuView } from './components/MenuTab';
 import { ShareModal } from './components/ShareModal';
 import { AuthGate } from './components/AuthGate';
-import logoUrl from './assets/cota-okx.svg';
+import logoUrl from './assets/cota-logo.png';
 import { RefreshIcon, SwapIcon } from './components/Icons';
 import type { Contract, Signal } from './engine/types';
 import { useFavorites } from './hooks/useFavorites';

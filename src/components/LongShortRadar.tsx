@@ -80,7 +80,6 @@ function RadarCard({ row }: { row: RadarRow }) {
         </b>
         <small>
           {fmtPrice(row.price)} · {fmtPct(row.change24h, 2)} · {fmtVolume(row.quoteVolume)}
-          {row.estimated && <span className="okx-tag" style={{ marginLeft: 6 }}>추정</span>}
         </small>
         <div className={`okx-bias-bar ${tone === 'short' ? 'short' : ''}`} style={{ marginTop: 7 }} aria-hidden>
           <i style={{ width: `${longPct}%` }} />
@@ -88,7 +87,8 @@ function RadarCard({ row }: { row: RadarRow }) {
         <small style={{ marginTop: 5 }}>
           {row.estimated ? (
             <>
-              심리 롱 <b className="up">{longPct}%</b> · 펀딩·체결·가격 기반
+              심리 롱 <b className="up">{longPct}%</b>
+              <em className="okx-est">추정</em>
             </>
           ) : (
             <>
@@ -142,8 +142,7 @@ export function LongShortRadar({ state }: { state: ScanState }) {
             <h2>롱숏 심리 레이더</h2>
             <p>
               계좌 비율(개미)과 포지션 비율(자금) · 테이커 공격 방향 · OI 변화를 합쳐 시장 심리를 한 줄로 읽습니다.
-              {rows.some((r) => r.estimated) &&
-                ' 브라우저 보안 정책(CORS)으로 OKX 원본 통계를 못 읽는 환경에서는 펀딩·체결·가격으로 추정한 값(추정)을 보여 줍니다.'}
+              {rows.some((r) => r.estimated) && ' 브라우저에서는 펀딩·체결 기반 추정치(추정)로 표시합니다.'}
             </p>
           </div>
           <div className="okx-hero-metric">

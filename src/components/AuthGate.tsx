@@ -11,7 +11,7 @@
 import { useState } from 'react';
 import type { AccountAuthApi } from '../hooks/useAccountAuth';
 import { validateEmail, validateNickname, validatePassword } from '../lib/supabaseAuth';
-import logoUrl from '../assets/cota-okx.svg';
+import logoUrl from '../assets/cota-logo.png';
 
 export type AuthMode = 'login' | 'signup';
 

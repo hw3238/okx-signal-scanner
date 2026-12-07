@@ -1157,3 +1157,29 @@
   font-weight: 900;
   letter-spacing: -0.01em;
 }
+
+.okx-est {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent-2);
+  border: 1px solid rgba(184, 255, 0, 0.28);
+  background: rgba(184, 255, 0, 0.08);
+  vertical-align: 1px;
+}
+
+@media (max-width: 420px) {
+  .okx-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    padding: 9px 10px;
+    gap: 8px;
+  }
+  .okx-row small {
+    font-size: 10.5px;
+  }
+}
