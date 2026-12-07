@@ -1,10 +1,15 @@
 /** 앱 버전과 업데이트 확인 (GitHub Releases 연동) */
 
 export const APP_VERSION = '1.1.0';
-/** 핸드폰 알림(네이티브)이 실제로 동작하는 최소 APK 버전 — 웹 기능 버전과 분리해 둔다 */
-export const NOTIFY_MIN_APK = '1.5.0';
-/** 백그라운드 폰 알림(앱을 꺼도 오는 알림)이 동작하는 최소 APK — v1.5.8 */
-export const ALERT_MIN_APK = '1.5.8';
+/**
+ * 핸드폰 알림(네이티브)이 실제로 동작하는 최소 APK 버전.
+ *  · COTA OKX 는 1.0.0 첫 배포부터 `notifySignal`·`alertsSync` 브리지를 갖고 있다.
+ *    (비트겟판의 1.5.x 기준을 그대로 두면 v1.0~1.1 사용자에게 "알림은 v1.5.0부터"라는
+ *     틀린 업데이트 안내가 떠서, 이 앱의 첫 버전으로 맞춘다)
+ */
+export const NOTIFY_MIN_APK = '1.0.0';
+/** 백그라운드 폰 알림(앱을 꺼도 오는 알림)이 동작하는 최소 APK — OKX 1.0.0부터 AlertMonitorService 포함 */
+export const ALERT_MIN_APK = '1.0.0';
 export const REPO = 'hw3238/okx-signal-scanner';
 export const PAGES_URL = 'https://hw3238.github.io/okx-signal-scanner/';
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
