@@ -411,9 +411,10 @@ export function scorePeakShort(input: PeakShortInput): PeakShortPick | null {
   };
 
   /* ---------- ② 고점 꺾임·스윕 — 윗꼬리(슈팅스타)·직전 고점 스윕·음봉 장악 ---------- */
-  const tailFrom = Math.max(0, n - 8);
+  //  · 신호는 최근 6봉(6시간) 안의 꺾임만 인정한다 — 오래된 꼬리를 '지금 꺾임'으로 세지 않는다.
+  const tailFrom = Math.max(0, n - 6);
   const priorHighFrom = Math.max(0, n - 30);
-  const priorHighTo = Math.max(priorHighFrom + 1, n - 8);
+  const priorHighTo = Math.max(priorHighFrom + 1, n - 6);
   const priorHigh = Math.max(...highs.slice(priorHighFrom, priorHighTo));
   let swept = false;
   let sweepDepth = 0;
@@ -426,14 +427,14 @@ export function scorePeakShort(input: PeakShortInput): PeakShortPick | null {
     const rng = b.h - b.l;
     const upper = b.h - Math.max(b.o, b.c);
     const body = Math.abs(b.c - b.o);
-    // 유동성 스윕 — 직전 고점 위로 찌른 뒤 종가로 되돌아 내려옴
-    if (Number.isFinite(priorHigh) && b.h > priorHigh * 1.0015 && b.c < priorHigh) {
+    // 유동성 스윕 — 직전 고점을 0.3% 이상 찌른 뒤 종가로 되돌아 내려옴(유의미한 스윕만)
+    if (Number.isFinite(priorHigh) && b.h > priorHigh * 1.003 && b.c < priorHigh * 0.999) {
       swept = true;
       sweepDepth = Math.max(sweepDepth, pct(b.h, priorHigh));
       rejectBar = i;
     }
-    // 슈팅스타 — 긴 윗꼬리 + 작은 몸통 + 종가가 봉 하단
-    if (rng > 0 && upper >= Math.max(body * 1.6, rng * 0.45) && b.c <= b.o + rng * 0.3 && upper >= b.h * 0.002) {
+    // 슈팅스타 — 긴 윗꼬리(가격의 0.5% 이상) + 작은 몸통 + 종가가 봉 하단
+    if (rng > 0 && upper >= Math.max(body * 1.8, rng * 0.5) && b.c <= b.o + rng * 0.22 && upper >= b.h * 0.005) {
       if (upper / rng > starWick) {
         starWick = upper / rng;
         star = true;
@@ -443,7 +444,7 @@ export function scorePeakShort(input: PeakShortInput): PeakShortPick | null {
   }
   // 음봉 장악 — 직전 양봉을 다음 음봉이 통째로 덮는다.
   //  · 잡음 제거: 두 봉 모두 의미 있는 몸통(0.25% 이상)이어야 한다 — 횡보의 ±0.1% 봉을 '장악'으로 세지 않는다.
-  for (let i = Math.max(1, n - 8); i < n; i++) {
+  for (let i = Math.max(1, n - 6); i < n; i++) {
     const a = c[i - 1];
     const b = c[i];
     const bodyA = a.c - a.o;
@@ -453,8 +454,8 @@ export function scorePeakShort(input: PeakShortInput): PeakShortPick | null {
       b.c < b.o &&
       b.o >= a.c * 0.999 &&
       b.c <= a.o * 1.001 &&
-      bodyA >= a.o * 0.0025 &&
-      bodyB >= b.o * 0.002
+      bodyA >= a.o * 0.004 &&
+      bodyB >= b.o * 0.0035
     ) {
       engulf = true;
       rejectBar = i;
