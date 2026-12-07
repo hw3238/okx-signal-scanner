@@ -38,11 +38,11 @@ function BookRow({
   );
 }
 
-export function OrderbookWall({ state }: { state: ScanState }) {
+export function OrderbookWall({ state, initialSymbol }: { state: ScanState; initialSymbol?: string }) {
   const fallback = useOkxTickers(state.tickers.length ? 0 : 60);
   const tickers = state.tickers.length ? state.tickers : fallback.tickers;
   const symbols = useBookSymbols(tickers, 30);
-  const [symbol, setSymbol] = useState('BTCUSDT');
+  const [symbol, setSymbol] = useState(initialSymbol ?? 'BTCUSDT');
   const [levels, setLevels] = useState<(typeof LEVELS)[number]>(12);
   const book = useOrderBook(symbol, tickers, levels);
 

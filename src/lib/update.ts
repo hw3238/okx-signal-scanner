@@ -1,6 +1,6 @@
 /** 앱 버전과 업데이트 확인 (GitHub Releases 연동) */
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 /** 핸드폰 알림(네이티브)이 실제로 동작하는 최소 APK 버전 — 웹 기능 버전과 분리해 둔다 */
 export const NOTIFY_MIN_APK = '1.5.0';
 /** 백그라운드 폰 알림(앱을 꺼도 오는 알림)이 동작하는 최소 APK — v1.5.8 */

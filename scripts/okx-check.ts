@@ -12,6 +12,7 @@
 import {
   estimateLongSharePct,
   fetchCandles,
+  fetchCandlesBar,
   fetchContracts,
   fetchFundingOne,
   fetchOpenInterestBoard,
@@ -33,6 +34,16 @@ import {
   summarizeLongShort,
   whaleScore,
 } from '../src/engine/okxIntel';
+import {
+  matchesSpikeFilter,
+  oiChangePct,
+  pctChange,
+  spikeMetrics,
+  spikeScore,
+  volumeMultiple,
+} from '../src/engine/spikeRadar';
+import { labLevels, maxDrawdown, resolveLabTrade, runLab, summarizeLab, type LabTrade } from '../src/engine/backtestLab';
+import { buildHeatCells, heatSectorOf, heatTone, layoutTreemap } from '../src/engine/heatmap';
 
 let pass = 0;
 const fails: string[] = [];
@@ -146,6 +157,135 @@ check(
   '실 API: 오더북(매수<매도)',
   bookLive.bids.length > 0 && bookLive.asks.length > 0 && bookLive.bids[0].price < bookLive.asks[0].price,
   `bid ${bookLive.bids[0]?.price} / ask ${bookLive.asks[0]?.price}`,
+);
+
+/* 8) v1.1.0 신규 — 스파이크 엔진 */
+check('스파이크: 변화율 계산', Math.abs(pctChange(100, 103) - 3) < 1e-9 && pctChange(0, 5) === 0);
+const baseBar = { t: 0, o: 100, h: 101, l: 99, c: 100, v: 100 };
+const volCandles = Array.from({ length: 13 }, (_, i) => ({ ...baseBar, t: i * 300_000, v: 100, c: 100 + i * 0.1 }));
+volCandles[volCandles.length - 1] = { ...volCandles[volCandles.length - 1], v: 150 };
+const lastT = volCandles[volCandles.length - 1].t;
+// 1분 경과(봉 5분의 20%) — 150 → 환산 750 → 평균 100 대비 7.5배
+const vmFull = volumeMultiple(volCandles, '5m', lastT + 300_000);
+const vmPartial = volumeMultiple(volCandles, '5m', lastT + 60_000);
+check('스파이크: 봉 마감 기준 거래량 1.5배', Math.abs(vmFull - 1.5) < 1e-6, String(vmFull));
+check('스파이크: 형성 중 봉은 시간 비율 환산', Math.abs(vmPartial - 7.5) < 1e-6, String(vmPartial));
+check('스파이크: OI 변화 10초 미만이면 null', oiChangePct({ at: 1_000, oi: 100 }, { at: 5_000, oi: 105 }) === null);
+check('스파이크: OI 변화율', Math.abs((oiChangePct({ at: 0, oi: 100 }, { at: 60_000, oi: 104 }) ?? 0) - 4) < 1e-9);
+const baseMetrics = { change5m: 1.5, change15m: 1.8, volMultiple: 3, oiChangePct: 2.5 };
+const spikeUp = spikeScore(baseMetrics);
+const spikeDown = spikeScore({ ...baseMetrics, change5m: -1.5, change15m: -1.8, oiChangePct: -2.5 });
+check('스파이크: 급등 점수 90~100', spikeUp.score >= 90 && spikeUp.direction === 'up', `${spikeUp.score} ${spikeUp.label}`);
+check('스파이크: 급락 방향·점수 대칭', spikeDown.direction === 'down' && Math.abs(spikeDown.score - spikeUp.score) <= 1, `${spikeDown.score}`);
+check('스파이크: 잡음은 관찰', spikeScore({ change5m: 0.05, change15m: 0.02, volMultiple: 1, oiChangePct: null }).score < 30);
+check('스파이크: 점수 0~100 경계', spikeScore({ change5m: 99, change15m: 99, volMultiple: 999, oiChangePct: 999 }).score === 100);
+check(
+  '스파이크: 필터(급등/급락/거래량3x)',
+  matchesSpikeFilter('up', { score: 60, direction: 'up', volMultiple: 1 }) &&
+    !matchesSpikeFilter('up', { score: 60, direction: 'down', volMultiple: 1 }) &&
+    matchesSpikeFilter('volume', { score: 5, direction: 'up', volMultiple: 3.2 }) &&
+    matchesSpikeFilter('all', { score: 5, direction: 'up', volMultiple: 1 }) &&
+    !matchesSpikeFilter('down', { score: 5, direction: 'down', volMultiple: 1 }),
+);
+const metricsLive = spikeMetrics(
+  volCandles,
+  [],
+  lastT + 300_000,
+  null,
+);
+check('스파이크: 15m 캔들 없으면 5m 3봉으로 합성', Math.abs(metricsLive.change15m - pctChange(volCandles[9].c, volCandles[12].c)) < 1e-9, String(metricsLive.change15m));
+
+/* 9) v1.1.0 신규 — 백테스트 랩 */
+const levels = labLevels(100, 'long', 4, 2);
+check('랩: 손절 = 진입 − 4%', Math.abs(levels.stop - 96) < 1e-9 && Math.abs(levels.target - 108) < 1e-9, JSON.stringify(levels));
+const shortLevels = labLevels(100, 'short', 5, 3);
+check('랩: 숏 손절·목표 반대 방향', shortLevels.stop > 100 && shortLevels.target < 100);
+const labCandles = [
+  { t: 0, o: 100, h: 100, l: 100, c: 100, v: 1 },
+  { t: 1, o: 100, h: 106, l: 99, c: 101, v: 1 },
+  { t: 2, o: 101, h: 112, l: 97, c: 108, v: 1 },
+];
+const winTrade = resolveLabTrade(labCandles, 0, 'long', 100, 95, 110, 5);
+check('랩: 목표 도달 → win 2R', winTrade.result === 'win' && Math.abs(winTrade.r - 2) < 1e-9, JSON.stringify(winTrade));
+const lossTrade = resolveLabTrade([
+  { t: 0, o: 100, h: 100, l: 100, c: 100, v: 1 },
+  { t: 1, o: 100, h: 101, l: 94, c: 95, v: 1 },
+], 0, 'long', 100, 95, 110, 5);
+check('랩: 손절 → -1R', lossTrade.result === 'loss' && lossTrade.r === -1);
+const bothTrade = resolveLabTrade([
+  { t: 0, o: 100, h: 100, l: 100, c: 100, v: 1 },
+  { t: 1, o: 100, h: 112, l: 94, c: 100, v: 1 },
+], 0, 'long', 100, 95, 110, 5);
+check('랩: 같은 봉 손절·목표 동시 → 손절 우선', bothTrade.result === 'loss');
+const openTrade = resolveLabTrade([
+  { t: 0, o: 100, h: 100, l: 100, c: 100, v: 1 },
+  { t: 1, o: 100, h: 101, l: 99, c: 100, v: 1 },
+], 0, 'long', 100, 95, 110, 5);
+check('랩: 미청산은 open', openTrade.result === 'open' && openTrade.r === 0);
+const fakeTrades: LabTrade[] = [
+  { strategyId: 'x', strategy: '테스트', side: 'long', entryIdx: 1, exitIdx: 2, entry: 100, stop: 96, target: 108, exit: 108, result: 'win', r: 2, at: 1, bars: 1 },
+  { strategyId: 'x', strategy: '테스트', side: 'long', entryIdx: 3, exitIdx: 4, entry: 100, stop: 96, target: 108, exit: 96, result: 'loss', r: -1, at: 2, bars: 1 },
+  { strategyId: 'x', strategy: '테스트', side: 'short', entryIdx: 5, exitIdx: 6, entry: 100, stop: 104, target: 92, exit: 92, result: 'win', r: 2, at: 3, bars: 1 },
+  { strategyId: 'x', strategy: '테스트', side: 'long', entryIdx: 7, exitIdx: null, entry: 100, stop: 96, target: 108, exit: null, result: 'open', r: 0, at: 4, bars: 0 },
+];
+const labStats = summarizeLab(fakeTrades, 0.12, 4);
+check('랩: 승률 66.7% · 3건 집계', labStats.n === 3 && Math.abs(labStats.winRate - 66.6667) < 0.01, `${labStats.winRate.toFixed(2)}%`);
+check('랩: 기대값 = 1R', Math.abs(labStats.expectancy - 1) < 1e-9, String(labStats.expectancy));
+check('랩: MDD 1R', Math.abs(labStats.mdd - 1) < 1e-9, String(labStats.mdd));
+check('랩: 진행중 1건 분리', labStats.opens === 1);
+check('랩: 손익비 2', Math.abs(labStats.avgWinR / labStats.avgLossR - 2) < 1e-9);
+check('랩: MDD 계산(2R 상승 후 3R 하락)', maxDrawdown([{ at: 1, cumR: 2 }, { at: 2, cumR: 1 }, { at: 3, cumR: -1 }]) === 3);
+
+/* 10) v1.1.0 신규 — 히트맵 */
+check('히트맵: 섹터 매핑(AI·밈·L1/L2·DeFi)', heatSectorOf('FET') === 'ai' && heatSectorOf('DOGE') === 'meme' && heatSectorOf('ARB') === 'l1l2' && heatSectorOf('UNI') === 'defi' && heatSectorOf('BTC') === 'major', `${heatSectorOf('FET')}/${heatSectorOf('ARB')}`);
+const heatCells = buildHeatCells(
+  [
+    { symbol: 'BTCUSDT', last: 100, change24h: 2, quoteVolume: 1_000, fundingRate: 0.01, high24h: 100, low24h: 100 },
+    { symbol: 'PEPEUSDT', last: 0.001, change24h: -5, quoteVolume: 100, fundingRate: 0, high24h: 0.001, low24h: 0.001 },
+    { symbol: 'ZEROUSDT', last: 1, change24h: 0, quoteVolume: 0, fundingRate: 0, high24h: 1, low24h: 1 },
+  ],
+  'meme',
+);
+check('히트맵: 섹터 필터·거래대금 0 제외', heatCells.length === 1 && heatCells[0].base === 'PEPE', JSON.stringify(heatCells.map((c) => c.base)));
+const toneUp = heatTone(6);
+const toneDown = heatTone(-6);
+const toneFlat = heatTone(0);
+check('히트맵: 상승·하락 색 구분', toneUp.bg !== toneDown.bg && toneFlat.intensity === 0, `${toneUp.bg} / ${toneDown.bg}`);
+check('히트맵: 강도 0~1', heatTone(100).intensity === 1 && heatTone(-100).intensity === 1);
+const tiles = layoutTreemap(
+  Array.from({ length: 40 }, (_, i) => ({ key: `C${i}`, weight: 1000 - i * 20 })),
+  100,
+  120,
+);
+const inBounds = tiles.every((t) => t.x >= -1e-6 && t.y >= -1e-6 && t.x + t.w <= 100 + 1e-6 && t.y + t.h <= 120 + 1e-6);
+const area = tiles.reduce((sum, t) => sum + t.w * t.h, 0);
+check('히트맵: 트리맵 40타일 · 경계 안', tiles.length === 40 && inBounds);
+check('히트맵: 타일 면적 합 = 전체', Math.abs(area - 100 * 120) < 1, area.toFixed(2));
+const overlap = tiles.some((a, i) =>
+  tiles.some((b, j) => j > i && a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6),
+);
+check('히트맵: 타일 겹침 없음', !overlap);
+
+/* 11) 실 OKX 데이터 — 5m 캔들 · 500봉 백테스트 */
+const c5 = await fetchCandlesBar('BTCUSDT', '5m', 24);
+check('실 API: 5m 캔들 24봉 오름차순', c5.length === 24 && c5.every((c, i) => i === 0 || c.t > c5[i - 1].t), `${c5.length}봉`);
+const c15 = await fetchCandlesBar('BTCUSDT', '15m', 16);
+check('실 API: 15m 캔들(최소 20봉)', c15.length >= 16 && c15.every((c, i) => i === 0 || c.t > c15[i - 1].t), `${c15.length}봉`);
+const liveMetrics = spikeMetrics(c5, c15, Date.now(), 0.4);
+check('실 API: 스파이크 지표 유한값', Number.isFinite(liveMetrics.change5m) && Number.isFinite(liveMetrics.change15m) && liveMetrics.volMultiple > 0, `5m ${liveMetrics.change5m.toFixed(2)}% · ${liveMetrics.volMultiple.toFixed(2)}x`);
+const labCandlesLive = await fetchCandlesBar('BTCUSDT', '4H', 500, { closedOnly: true });
+const lab = runLab(labCandlesLive, '4H', { strategyIds: ['sweep-ob', 'break-retest-20', 'supertrend-donchian'], stopPct: 4.5, targetR: 2 }, 'BTCUSDT');
+check('실 API: 500봉 백테스트(마감봉) 실행', lab.bars >= 400 && lab.trades.length > 0, `${lab.bars}봉 · ${lab.trades.length}건`);
+check(
+  '실 API: 백테스트 통계 유한값',
+  Number.isFinite(lab.stats.expectancy) && Number.isFinite(lab.stats.mdd) && lab.stats.mdd >= 0 && lab.curve.length === lab.stats.n,
+  `승률 ${lab.stats.winRate.toFixed(1)}% · 기대값 ${lab.stats.expectancy.toFixed(2)}R · MDD ${lab.stats.mdd.toFixed(2)}R · ${lab.stats.n}건`,
+);
+check(
+  '랩: 손절·수수료 반영',
+  lab.trades.every((t) => t.result === 'open' || (t.side === 'long' ? t.stop < t.entry && t.target > t.entry : t.stop > t.entry && t.target < t.entry)) &&
+    lab.trades.filter((t) => t.result === 'loss').every((t) => t.r < -1),
+  `수수료 ${lab.feePct}%`,
 );
 
 console.log(`\nOKX 어댑터·인텔리전스 검증: ${pass}/${pass + fails.length} 통과`);

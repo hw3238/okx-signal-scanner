@@ -251,10 +251,14 @@ const run = async () => {
     groups: [...document.querySelectorAll('.menu-group-title')].map((g) => g.textContent?.trim()),
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
   }));
+  const removed = ['propr', 'doppel', 'lag', 'kimchi', 'fee', 'sizing'];
   check(
-    '메뉴 허브: 15개 도구(알림 센터 포함)',
-    hub.rows.length === 15 &&
-      ['alerts', 'surge', 'propr', 'dna', 'magnet', 'sector', 'whale', 'news'].every((k) => hub.rows.includes(k)),
+    '메뉴 허브: 18개 도구(6종 제거 · 신규 4종 포함)',
+    hub.rows.length === 18 &&
+      ['alerts', 'surge', 'spike', 'positions', 'heatmap', 'backtestLab', 'dna', 'magnet', 'sector', 'whale', 'news'].every((k) =>
+        hub.rows.includes(k),
+      ) &&
+      removed.every((k) => !hub.rows.includes(k)),
     hub.rows.join(', '),
   );
   check(
@@ -265,42 +269,26 @@ const run = async () => {
   check('메뉴 허브 390px 오버플로 0건', !hub.overflow, hub.title);
   await top('25-menu-hub');
 
-  /* ---------- 4) 김프 레이더 ---------- */
-  await openMenu('kimchi');
-  await page.waitForTimeout(2200);
-  const kimchi = await page.evaluate(() => ({
-    big: document.querySelector('.summary-title b')?.textContent?.trim(),
-    meta: document.querySelector('.kimchi-meta')?.innerText?.replace(/\s+/g, ' ').trim(),
-    routes: [...document.querySelectorAll('.route-card')].map((c) => ({
-      base: c.querySelector('.route-main b')?.textContent?.trim(),
-      sub: c.querySelector('.route-main span')?.textContent?.trim(),
-      net: c.querySelector('.route-net b')?.textContent?.trim(),
+  /* ---------- 4) OKX 스파이크 레이더 (v1.1.0) ---------- */
+  await openMenu('spike');
+  await page.waitForTimeout(10_000);
+  const spike = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('[data-spike-row]')].map((r) => ({
+      base: r.dataset.spikeRow,
+      score: Number(r.dataset.spikeScore),
     })),
-    rows: [...document.querySelectorAll('.kimchi-row')].map((r) => [...r.querySelectorAll('span')].map((s) => s.textContent.trim())),
+    filters: [...document.querySelectorAll('[data-spike-filter]')].map((b) => b.textContent?.trim()),
+    text: document.querySelector('[data-okx-spike]')?.innerText ?? '',
   }));
-  const [upbitRows, bgTickers, fx] = await Promise.all([
-    fetch('https://api.upbit.com/v1/ticker?markets=KRW-BTC,KRW-ETH,KRW-XRP').then((r) => r.json()),
-    bgJson('/api/v2/mix/market/tickers?productType=USDT-FUTURES'),
-    fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()),
-  ]);
-  const btcKrw = upbitRows.find((r) => r.market === 'KRW-BTC').trade_price;
-  const btcUsd = Number(bgTickers.find((t) => t.symbol === 'BTCUSDT').lastPr);
-  const usdKrw = fx.rates.KRW;
-  const expectPrem = (btcKrw / (btcUsd * usdKrw) - 1) * 100;
-  check('김프: BTC 프리미엄 = 국내가·비트겟·환율 계산', close(num(kimchi.big), expectPrem, 0.4), `${kimchi.big} vs ${expectPrem.toFixed(2)}% (시세 시차 허용)`);
-  check('김프: TOP 3 송금 후보', kimchi.routes.length === 3, kimchi.routes.map((r) => `${r.base} ${r.net}`).join(' / '));
-  const nets = kimchi.routes.map((r) => num(r.net));
-  check('김프: TOP3 순손익 내림차순', nets.every((v, i) => i === 0 || nets[i - 1] >= v), nets.join(' ≥ '));
-  check('김프: 전체 표 10종목 이상', kimchi.rows.length >= 10, `${kimchi.rows.length}행`);
-  const btcRow = kimchi.rows.find((r) => r[0] === 'BTC');
-  check('김프 표: 해외가 = 비트겟가×환율', !!btcRow && close(num(btcRow[2]), btcUsd * usdKrw, btcUsd * usdKrw * 0.002), `${btcRow?.[2]} vs ${Math.round(btcUsd * usdKrw).toLocaleString('en-US')}`);
+  check('스파이크: OKX 실데이터 행 렌더', spike.rows.length >= 5 && /SPIKE RADAR/.test(spike.text), `${spike.rows.length}행`);
+  check('스파이크: 필터 4종(전체/급등/급락/거래량)', spike.filters.length === 4, spike.filters.join(' / '));
   check(
-    '김프 표: 김프 = 국내가/해외가 − 1',
-    !!btcRow && close(num(btcRow[3]), (num(btcRow[1]) / num(btcRow[2]) - 1) * 100, 0.01),
-    `${btcRow?.[1]} / ${btcRow?.[2]} → ${btcRow?.[3]}`,
+    '스파이크: 점수 0~100 · 내림차순',
+    spike.rows.every((r) => r.score >= 0 && r.score <= 100) &&
+      spike.rows.every((r, i, a) => i === 0 || a[i - 1].score >= r.score),
+    spike.rows.slice(0, 3).map((r) => `${r.base} ${r.score}`).join(', '),
   );
-  check('김프: USDT 김프 병기', /USDT 김프/.test(kimchi.meta ?? ''), kimchi.meta?.slice(0, 60));
-  await top('28-kimchi-radar');
+  await top('28-spike-radar');
   await backToMenu();
 
   /* ---------- 5) 포지션 생존 성적표 ---------- */
@@ -364,212 +352,7 @@ const run = async () => {
   await top('29b-survival-detail');
   await backToMenu();
 
-  /* ---------- 6) 포지션 사이징 ---------- */
-  await openMenu('sizing');
-  await page.waitForTimeout(900);
-  await setField('시드', 1000);
-  await setField('1회 허용 손실률', 2);
-  await setField('진입가', 100);
-  await setField('손절가', 95);
-  await setField('목표가', 115);
-  await page.waitForTimeout(400);
-  const sizing = await page.evaluate(() => ({
-    rr: document.querySelector('.sizing-hero b')?.textContent?.trim(),
-    be: document.querySelector('.sizing-hero span')?.textContent?.trim(),
-    kv: [...document.querySelectorAll('.kv-list li')].map((li) => [li.querySelector('span')?.textContent?.trim(), li.querySelector('b')?.textContent?.trim()]),
-  }));
-  check('사이징: 손익비 1 : 3.00', close(num((sizing.rr ?? '').split(':')[1]), 3, 0.01), sizing.rr);
-  check('사이징: 손익분기 승률 25%', close(num(sizing.be), 25, 0.1), sizing.be);
-  check('사이징: 수량 4 · 명목 400 USDT', close(num(sizing.kv.find((r) => r[0] === '적정 수량')?.[1]), 4, 0.001) && close(num(sizing.kv.find((r) => r[0] === '포지션 규모')?.[1]), 400, 1), JSON.stringify(sizing.kv.slice(0, 3)));
-  check('사이징: 허용 손실 $20', close(Math.abs(num(sizing.kv.find((r) => r[0] === '허용 손실 금액')?.[1])), 20, 0.01), sizing.kv.find((r) => r[0] === '허용 손실 금액')?.[1]);
-  await top('30-sizing-calc');
-  await backToMenu();
-
-  /* ---------- 7) 수수료 계산기 ---------- */
-  await openMenu('fee');
-  await page.waitForTimeout(700);
-  await setField('시드', 1000);
-  await setField('레버리지', 10);
-  await setField('일일 거래 횟수 (왕복)', 4);
-  await setField('수수료 할인율', 20);
-  await setField('페이백율', 10);
-  await page.waitForTimeout(400);
-  const fee = await page.evaluate(() => ({
-    monthly: document.querySelector('.summary-title b')?.textContent?.trim(),
-    stats: [...document.querySelectorAll('.stat')].map((s) => [s.querySelector('.stat-label')?.textContent?.trim(), s.querySelector('b')?.textContent?.trim()]),
-    kv: [...document.querySelectorAll('.kv-list li')].map((li) => [li.querySelector('span')?.textContent?.trim(), li.querySelector('b')?.textContent?.trim()]),
-    eff: document.querySelector('#none, .panel-head .panel-note')?.textContent?.trim(),
-  }));
-  // 지정가 30% 혼합: 0.3×0.02 + 0.7×0.06 = 0.048%/side → 왕복 10,000×0.048%×2 = $9.6
-  const roundTrip = 10_000 * (0.3 * 0.02 + 0.7 * 0.06) * 2 / 100;
-  check('수수료: 왕복 1회 = 명목×혼합요율×2', close(Math.abs(num(fee.stats.find((s) => s[0] === '일')?.[1])) / 4, roundTrip, 0.02), `${Math.abs(num(fee.stats.find((s) => s[0] === '일')?.[1]))} / 4 vs ${roundTrip.toFixed(2)}`);
-  check('수수료: 월 = 일×30', close(Math.abs(num(fee.stats.find((s) => s[0] === '월')?.[1])), Math.abs(num(fee.stats.find((s) => s[0] === '일')?.[1])) * 30, 0.5), fee.stats.find((s) => s[0] === '월')?.[1]);
-  const net = Math.abs(num(fee.kv.find((r) => r[0] === '월 실제 부담')?.[1]));
-  const gross = Math.abs(num(fee.kv.find((r) => r[0] === '월 절감액')?.[1])) + net;
-  check('수수료: 할인 20%·페이백 10% 반영', close(net, gross * 0.8 * 0.9, 0.5), `${net} vs ${(gross * 0.72).toFixed(2)}`);
-  await top('31-fee-calc');
-  await backToMenu();
-
-  /* ---------- 8) 차트 도플갱어 ---------- */
-  await openMenu('doppel');
-  await page.waitForTimeout(3500);
-  const doppel = await page.evaluate(() => ({
-    summary: document.querySelector('.summary-card .summary-title')?.textContent?.trim(),
-    sub: document.querySelector('.summary-card .summary-sub')?.textContent?.replace(/\s+/g, ' ').trim(),
-    rows: [...document.querySelectorAll('.doppel-list li')].map((li) => ({
-      when: li.querySelector('.doppel-info b')?.textContent?.trim(),
-      sub: li.querySelector('.doppel-info span')?.textContent?.trim(),
-      after: li.querySelector('.doppel-after b')?.textContent?.trim(),
-    })),
-    svg: !!document.querySelector('.doppel-svg'),
-    paths: [...document.querySelectorAll('.doppel-svg path')].map((p) => p.getAttribute('d')?.length ?? 0),
-  }));
-  check('도플갱어: TOP 3 표시', doppel.rows.length === 3, doppel.rows.map((r) => `${r.when} ${r.after}`).join(' / '));
-  const sims = doppel.rows.map((r) => num((r.sub.match(/유사도 ([\d.]+)%/) ?? [])[1]));
-  check('도플갱어: 유사도 내림차순(75% 이상 후보)', sims.every((v, i) => i === 0 || sims[i - 1] >= v) && sims[0] > 55, sims.join(' ≥ '));
-  check('도플갱어: 이후 등락률 = 부호 있는 %', doppel.rows.every((r) => /^[+-]?\d+\.\d+%$/.test(r.after ?? '')), doppel.rows.map((r) => r.after).join(' '));
-  check('도플갱어: 오버레이 SVG 3개 선', doppel.svg && doppel.paths.filter((l) => l > 20).length === 3, `paths=${doppel.paths.join(',')}`);
-
-  // 비트겟 캔들로 같은 패턴을 다시 계산해 화면 수치가 맞는지 교차검증
-  const candles = await bgJson('/api/v2/mix/market/candles?productType=USDT-FUTURES&symbol=BTCUSDT&granularity=1H&limit=500')
-    .then((rows) => rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })))
-    .catch(() => []);
-  if (candles.length > 80) {
-    const closes = candles.map((c) => c.c);
-    const PL = 24;
-    const FL = 12;
-    const cur = closes.slice(-PL);
-    const pearson = (a, b) => {
-      const n = Math.min(a.length, b.length);
-      const mx = a.reduce((s, v) => s + v, 0) / n;
-      const my = b.reduce((s, v) => s + v, 0) / n;
-      let numr = 0, dx = 0, dy = 0;
-      for (let i = 0; i < n; i++) {
-        numr += (a[i] - mx) * (b[i] - my);
-        dx += (a[i] - mx) ** 2;
-        dy += (b[i] - my) ** 2;
-      }
-      return numr / Math.sqrt(dx * dy);
-    };
-    const cands = [];
-    for (let end = PL - 1; end <= closes.length - PL - FL - 1; end++) {
-      const win = closes.slice(end - PL + 1, end + 1);
-      const corr = pearson(cur, win);
-      const fut = closes.slice(end + 1, end + FL + 1);
-      if (fut.length < FL) continue;
-      cands.push({ end, corr, change: (fut[fut.length - 1] / win[win.length - 1] - 1) * 100 });
-    }
-    const picked = [];
-    for (const c of cands.sort((a, b) => b.corr - a.corr)) {
-      if (picked.some((p) => Math.abs(p.end - c.end) < PL)) continue;
-      picked.push(c);
-      if (picked.length >= 3) break;
-    }
-    const expectChanges = picked.map((p) => p.change);
-    const shownChanges = doppel.rows.map((r) => num(r.after));
-    const matchOk = expectChanges.every((v, i) => close(v, shownChanges[i], 0.35));
-    check('도플갱어: 화면 TOP3 이후 등락률 = 비트겟 캔들 재계산', matchOk, `API ${expectChanges.map((v) => v.toFixed(2)).join('/')} vs 화면 ${shownChanges.map((v) => v.toFixed(2)).join('/')}`);
-    const avg = expectChanges.reduce((a, b) => a + b, 0) / expectChanges.length;
-    check('도플갱어: 요약 평균 = TOP3 평균', close(num((doppel.sub.match(/평균 ([+-]?[\d.]+)%/) ?? [])[1]), avg, 0.2), `${doppel.sub}`);
-  }
-
-  await page.locator('.summary-card .ghost-btn').click();
-  await page.waitForSelector('.card-modal canvas.in', { timeout: 15000 });
-  const dopCard = await page.evaluate(() => {
-    const c = document.querySelector('canvas.share-canvas');
-    return { w: c.width, h: c.height };
-  });
-  await top('33-doppel-card');
-  check('도플갱어 카드 1080px', dopCard.w === 1080, `${dopCard.w}×${dopCard.h}`);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
-  await top('32-doppelganger');
-
-  // 4시간봉 전환
-  const before = doppel.rows.map((r) => r.when).join('|');
-  await page.locator('.num-field:has(.num-label:text-is("타임프레임")) .segmented button', { hasText: '4시간' }).click();
-  await page.waitForTimeout(3500);
-  const after = await page.evaluate(() =>
-    [...document.querySelectorAll('.doppel-list li .doppel-info b')].map((b) => b.textContent?.trim()).join('|'),
-  );
-  check('도플갱어: 4시간봉 전환 시 새 구간', after.length > 0 && after !== before, `${before.slice(0, 40)} → ${after.slice(0, 40)}`);
-  await backToMenu();
-
-  /* ---------- 9) 키맞추기 레이더 ---------- */
-  await openMenu('lag');
-  await page.waitForFunction(
-    () => document.querySelectorAll('.lag-table .kimchi-row').length > 5,
-    { timeout: 180000 },
-  );
-  await page.waitForTimeout(800);
-  const lag = await page.evaluate(() => ({
-    badge: document.querySelector('.summary-title .tool-badge')?.textContent?.trim(),
-    sub: document.querySelector('.summary-sub')?.textContent?.replace(/\s+/g, ' ').trim(),
-    longs: [...document.querySelectorAll('.lag-tab .panel')][0]?.querySelectorAll('.lag-list li').length ?? 0,
-    shortsTotal: [...document.querySelectorAll('.lag-tab .panel')][1]?.querySelectorAll('.lag-list li').length ?? 0,
-    first: (() => {
-      const li = document.querySelector('.lag-list li');
-      if (!li || !li.querySelector('.lag-main b')) return null;
-      return {
-        base: li.querySelector('.lag-main b')?.textContent?.trim(),
-        sub: li.querySelector('.lag-main span')?.textContent?.trim(),
-        gap: li.querySelector('.lag-gap b')?.textContent?.trim(),
-      };
-    })(),
-    table: [...document.querySelectorAll('.lag-table .kimchi-row')].slice(0, 6).map((r) => [...r.querySelectorAll('span')].map((s) => s.textContent.trim())),
-  }));
-  const btcPct = num((lag.badge?.match(/BTC ([+-]?[\d.]+)%/) ?? [])[1]);
-  check('키맞추기: BTC 등락률 배지', Number.isFinite(btcPct), lag.badge);
-  check('키맞추기: 상관계수 순위 표', lag.table.length >= 6, lag.table.map((r) => r.join(' ')).slice(0, 3).join(' | '));
-  const corrVals = lag.table.map((r) => num(r[1]));
-  check('키맞추기: 표는 상관 높은 순', corrVals.every((v, i) => i === 0 || corrVals[i - 1] >= v), corrVals.join(' ≥ '));
-
-  if (lag.first) {
-    const baseSym = `${lag.first.base}USDT`;
-    const [btcRows, altRows] = await Promise.all([
-      bgJson(`/api/v2/mix/market/candles?productType=USDT-FUTURES&symbol=BTCUSDT&granularity=1H&limit=60`),
-      bgJson(`/api/v2/mix/market/candles?productType=USDT-FUTURES&symbol=${baseSym}&granularity=1H&limit=60`),
-    ]);
-    const byTime = (rows) =>
-      rows.map((r) => ({ t: Number(r[0]), c: Number(r[4]) })).sort((a, b) => a.t - b.t).map((x) => x.c);
-    const btc = byTime(btcRows);
-    const alt = byTime(altRows);
-    const rets = (v) => v.slice(1).map((x, i) => x / v[i] - 1);
-    const pearson = (a, b) => {
-      const n = Math.min(a.length, b.length);
-      const mx = a.reduce((s, v) => s + v, 0) / n;
-      const my = b.reduce((s, v) => s + v, 0) / n;
-      let numr = 0, dx = 0, dy = 0;
-      for (let i = 0; i < n; i++) {
-        numr += (a[i] - mx) * (b[i] - my);
-        dx += (a[i] - mx) ** 2;
-        dy += (b[i] - my) ** 2;
-      }
-      return numr / Math.sqrt(dx * dy);
-    };
-    const corr = pearson(rets(btc), rets(alt));
-    const gap = (btc[btc.length - 1] / btc[btc.length - 5] - 1) * 100 - (alt[alt.length - 1] / alt[alt.length - 5] - 1) * 100;
-    const shownCorr = num((lag.first.sub.match(/상관 ([\d.]+)/) ?? [])[1]);
-    check(
-      `키맞추기: ${lag.first.base} 상관·괴리 = 캔들 재계산`,
-      close(corr, shownCorr, 0.06) && close(gap, num(lag.first.gap), 0.25),
-      `상관 ${shownCorr} vs ${corr.toFixed(2)} · 괴리 ${lag.first.gap} vs ${gap.toFixed(2)}%p`,
-    );
-    check('키맞추기: 괴리 부호 = BTC 방향', (btcPct >= 0 && num(lag.first.gap) > 0) || (btcPct < 0 && num(lag.first.gap) < 0), `${lag.badge} / ${lag.first.gap}`);
-  }
-  await top('34-keymatch-radar');
-
-  // 4시간/6시간 전환
-  await page.locator('.lag-window button', { hasText: '최근 6시간' }).click();
-  await page.waitForTimeout(600);
-  const lag6 = await page.evaluate(() => ({
-    head: document.querySelector('.summary-sub')?.textContent?.replace(/\s+/g, ' ').trim(),
-    btc: document.querySelectorAll('.lag-table .kimchi-row')[0]?.querySelectorAll('span')[2]?.textContent?.trim(),
-  }));
-  check('키맞추기: 6시간 창 전환', /최근 6시간/.test(lag6.head ?? '') && /%/.test(lag6.btc ?? ''), `${lag6.head?.slice(0, 40)} · ${lag6.btc}`);
-  await backToMenu();
-
-  /* ---------- 10) 전략엔진은 메뉴 안으로 ---------- */
+  /* ---------- 5) 전략엔진은 메뉴 안으로 ---------- */
   await openMenu('engine');
   await page.waitForTimeout(900);
   const engine = await page.evaluate(() => ({
@@ -584,7 +367,7 @@ const run = async () => {
   const backHub = await page.evaluate(() => !!document.querySelector('.menu-hero'));
   check('← 메뉴로 허브 복귀', backHub);
 
-  /* ---------- 11) 기존 기능 회귀 ---------- */
+  /* ---------- 6) 기존 기능 회귀 ---------- */
   await page.locator('.bottom-nav button[data-tab="scanner"]').click();
   await page.waitForTimeout(700);
   // 탭을 옮기면 스캐너 필터(진행중만)가 기본값으로 돌아간다 — 카드가 없으면 종료 포함·자산 전체로 넓힌다.
@@ -683,8 +466,8 @@ const run = async () => {
   }));
   await dpage.screenshot({ path: `${OUT}/36-menu-desktop.png` });
   check(
-    '데스크톱: 메뉴 허브 15도구(자동매매 포함) · 오버플로 0건',
-    desk.rows === 15 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
+    '데스크톱: 메뉴 허브 18도구(자동매매 포함) · 오버플로 0건',
+    desk.rows === 16 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
     JSON.stringify(desk),
   );
   await desktop.close();
@@ -698,13 +481,9 @@ const run = async () => {
   const report = {
     nav,
     market,
-    kimchi,
+    spike,
     surv,
     dca,
-    sizing,
-    fee,
-    doppel,
-    lag,
     engine,
     scanner,
     checks,

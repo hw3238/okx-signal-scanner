@@ -154,14 +154,14 @@ const run = async () => {
   check('칩 필터 — 결과 요약', /검색 결과 2개/.test(alertOnly.summary ?? ''), alertOnly.summary);
   await shot('178-menu-chip-filter');
 
-  // 검색 — 김프
+  // 검색 — 스파이크
   await page.locator('[data-menu-chip="all"]').click();
-  await page.locator('[data-menu-search]').fill('김프');
+  await page.locator('[data-menu-search]').fill('스파이크');
   await page.waitForTimeout(250);
-  const searchKimchi = await page.evaluate(() =>
+  const searchSpike = await page.evaluate(() =>
     [...document.querySelectorAll('.menu-row')].map((r) => r.dataset.menu),
   );
-  check('검색 — 김프 1건', searchKimchi.length === 1 && searchKimchi[0] === 'kimchi', searchKimchi.join(','));
+  check('검색 — 스파이크 1건', searchSpike.length === 1 && searchSpike[0] === 'spike', searchSpike.join(','));
 
   // 검색 — 없는 말 → 안내
   await page.locator('[data-menu-search]').fill('없는도구123');

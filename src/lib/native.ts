@@ -54,6 +54,24 @@ interface AppShellPlugin {
     holdMode?: string;
     clientOid?: string;
   }): Promise<OkxOrderResult>;
+  /**
+   * 선택 메서드(v1.1.0) — 50% 반익절.
+   * 네이티브가 지금 포지션 수량을 읽어 `percent` 만큼 계약 단위로 맞춰 시장가 축소한다.
+   * 옛 APK 에는 없으므로 호출 전에 존재를 확인한다.
+   */
+  okxPartialTp?(options: {
+    symbol: string;
+    holdSide: string;
+    percent?: number;
+    holdMode?: string;
+  }): Promise<OkxPartialTpResult>;
+  /** 선택 메서드(v1.1.0) — 남은 포지션의 손절을 본절가로 옮긴다(알고 주문 수정 → 실패 시 재등록) */
+  okxMoveStopToBreakeven?(options: {
+    symbol: string;
+    holdSide: string;
+    entry: number;
+    holdMode?: string;
+  }): Promise<OkxBreakevenResult>;
   /** 24시간 포그라운드 감시 서비스 */
   autoTradeStart(options: { config: string; plans: string; exitSignals?: string }): Promise<AutoTradeNativeStatus>;
   autoTradeStop(): Promise<AutoTradeNativeStatus>;
@@ -185,6 +203,22 @@ export interface OkxOrderResult {
   code?: string;
   /** 실패 전에 네이티브가 스스로 했던 보정(한글) — 로그에 그대로 남긴다 */
   recovery?: string[];
+}
+
+/** 50% 반익절 결과 — closed(코인) / remaining(코인) / percent */
+export interface OkxPartialTpResult extends OkxOrderResult {
+  closed?: number;
+  remaining?: number;
+  percent?: number;
+}
+
+/** 본절 SL 이동 결과 — via: modify(알고 수정) · place(재등록) · already(이미 본절 이상) */
+export interface OkxBreakevenResult {
+  ok: boolean;
+  via?: string;
+  trigger?: string;
+  orderId?: string;
+  error?: string;
 }
 
 export interface AutoTradeNativeStatus {
@@ -506,6 +540,47 @@ export async function okxClosePosition(input: {
   }
   try {
     return await AppShell.okxClosePosition(input);
+  } catch (e) {
+    return { ok: false, error: errText(e) };
+  }
+}
+
+/**
+ * 50% 반익절 — 네이티브가 현재 포지션 수량을 읽어 비율만큼 시장가 축소한다.
+ *  · 옛 APK(브리지 없음)에서는 `bridge-missing` 오류를 돌려준다(화면이 안내).
+ */
+export async function okxPartialTp(input: {
+  symbol: string;
+  holdSide: string;
+  percent?: number;
+  holdMode?: string;
+}): Promise<OkxPartialTpResult> {
+  if (!isNativeApp()) {
+    return { ok: false, error: '브라우저에서는 반익절을 실행할 수 없습니다 (앱에서만 가능)' };
+  }
+  try {
+    if (!AppShell.okxPartialTp) return { ok: false, error: '이 APK에는 반익절 기능이 없습니다 — 앱을 업데이트해 주세요' };
+    return await AppShell.okxPartialTp(input);
+  } catch (e) {
+    return { ok: false, error: errText(e) };
+  }
+}
+
+/** 본절 SL 이동 — 반익절 뒤 남은 절반의 손절을 진입가로 옮긴다. */
+export async function okxMoveStopToBreakeven(input: {
+  symbol: string;
+  holdSide: string;
+  entry: number;
+  holdMode?: string;
+}): Promise<OkxBreakevenResult> {
+  if (!isNativeApp()) {
+    return { ok: false, error: '브라우저에서는 손절을 옮길 수 없습니다 (앱에서만 가능)' };
+  }
+  try {
+    if (!AppShell.okxMoveStopToBreakeven) {
+      return { ok: false, error: '이 APK에는 본절 SL 이동 기능이 없습니다 — 앱을 업데이트해 주세요' };
+    }
+    return await AppShell.okxMoveStopToBreakeven(input);
   } catch (e) {
     return { ok: false, error: errText(e) };
   }

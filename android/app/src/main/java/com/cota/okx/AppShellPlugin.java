@@ -1091,6 +1091,148 @@ public class AppShellPlugin extends Plugin {
         }).start();
     }
 
+    /**
+     * 📊 50% 반익절 (v1.1.0) — 지금 포지션 수량을 읽어 `percent`(%) 만큼 시장가 축소한다.
+     *  · OkxApi.positions 의 `total` 은 이미 코인 수량(ctVal 환산) — closePosition 이 계약 단위로 다시 맞춘다.
+     *  · 헤지/단방향·reduceOnly 규칙은 closePosition 이 계좌 모드에 맞춰 고른다.
+     */
+    @PluginMethod
+    public void okxPartialTp(PluginCall call) {
+        final OkxApi.Keys keys = AutoTradeStore.keys(getContext());
+        final String symbol = call.getString("symbol", "");
+        final String holdSide = call.getString("holdSide", "long");
+        final String holdMode = call.getString("holdMode", "");
+        final double percent = Math.max(1, Math.min(99, call.getDouble("percent", 50.0)));
+        if (keys == null) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("error", "API 키가 연결되지 않았습니다.");
+            call.resolve(ret);
+            return;
+        }
+        if (symbol == null || symbol.isEmpty()) {
+            call.reject("symbol required");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String posMode = holdMode == null ? "" : holdMode;
+                if (posMode.isEmpty()) {
+                    try {
+                        posMode = OkxApi.holdMode(keys, symbol);
+                    } catch (Exception e) {
+                        posMode = "one_way_mode";
+                    }
+                }
+                org.json.JSONArray positions = OkxApi.positions(keys);
+                double total = 0;
+                for (int i = 0; i < positions.length(); i++) {
+                    org.json.JSONObject p = positions.optJSONObject(i);
+                    if (p == null) continue;
+                    if (!symbol.equalsIgnoreCase(p.optString("symbol", ""))) continue;
+                    if (!holdSide.equalsIgnoreCase(p.optString("holdSide", ""))) continue;
+                    total += p.optDouble("total", 0);
+                }
+                if (!(total > 0)) throw new OkxApi.ApiException("position", "청산할 포지션이 없습니다.");
+                double closeSize = total * percent / 100.0;
+                org.json.JSONObject res = OkxApi.closePosition(
+                        keys,
+                        symbol,
+                        holdSide,
+                        OkxApi.plain(closeSize),
+                        posMode,
+                        null,
+                        null);
+                double remaining = Math.max(0, total - closeSize);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("orderId", res.optString("orderId", ""));
+                ret.put("clientOid", res.optString("clientOid", ""));
+                ret.put("closed", closeSize);
+                ret.put("remaining", remaining);
+                ret.put("percent", percent);
+                ret.put("posMode", posMode);
+                AutoTradeStore.addLog(getContext(), "partial", String.format(Locale.US,
+                        "%s %s %s %.0f%% 반익절 — 주문 %s",
+                        AutoTradeStore.isDemo(getContext()) ? "[모의]" : "[실거래]",
+                        symbol,
+                        holdSide,
+                        percent,
+                        res.optString("orderId", res.optString("clientOid", ""))));
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", errorText(e));
+                if (e instanceof OkxApi.ApiException) ret.put("code", ((OkxApi.ApiException) e).code);
+                call.resolve(ret);
+            }
+        }).start();
+    }
+
+    /**
+     * 📊 반익절 뒤 본절 SL 이동 (v1.1.0)
+     *  · 기존 SL 알고 주문의 트리거를 진입가로 수정하고, 수정이 안 되면 새 SL 을 먼저 걸고 옛 주문을 취소한다.
+     *    (OkxApi.moveStopToBreakeven — 자동매매 서비스가 쓰는 것과 같은 규칙)
+     */
+    @PluginMethod
+    public void okxMoveStopToBreakeven(PluginCall call) {
+        final OkxApi.Keys keys = AutoTradeStore.keys(getContext());
+        final String symbol = call.getString("symbol", "");
+        final String holdSide = call.getString("holdSide", "long");
+        final String holdMode = call.getString("holdMode", "");
+        final double entry = call.getDouble("entry", 0.0);
+        if (keys == null) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("error", "API 키가 연결되지 않았습니다.");
+            call.resolve(ret);
+            return;
+        }
+        if (symbol == null || symbol.isEmpty() || !(entry > 0)) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("error", "종목·진입가가 필요합니다.");
+            call.resolve(ret);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String posMode = holdMode == null ? "" : holdMode;
+                if (posMode.isEmpty()) {
+                    try {
+                        posMode = OkxApi.holdMode(keys, symbol);
+                    } catch (Exception e) {
+                        posMode = "one_way_mode";
+                    }
+                }
+                OkxApi.BreakevenResult be = OkxApi.moveStopToBreakeven(keys, symbol, holdSide, entry, posMode);
+                JSObject ret = new JSObject();
+                ret.put("ok", be.ok);
+                ret.put("via", be.via);
+                ret.put("trigger", be.trigger);
+                ret.put("orderId", be.orderId);
+                if (!be.ok) ret.put("error", be.message.isEmpty() ? "손절을 옮기지 못했습니다." : be.message);
+                if (be.ok) {
+                    AutoTradeStore.addLog(getContext(), "partial", String.format(Locale.US,
+                            "%s %s %s 본절 SL 이동 (%s) — %s",
+                            AutoTradeStore.isDemo(getContext()) ? "[모의]" : "[실거래]",
+                            symbol,
+                            holdSide,
+                            be.via,
+                            be.trigger));
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", errorText(e));
+                if (e instanceof OkxApi.ApiException) ret.put("code", ((OkxApi.ApiException) e).code);
+                call.resolve(ret);
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void autoTradeStart(PluginCall call) {
         String config = call.getString("config", "");

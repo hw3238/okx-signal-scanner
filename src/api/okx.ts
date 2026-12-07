@@ -16,7 +16,20 @@ import { okxRubik as nativeRubik } from '../lib/native';
 import { requestGate, sleep } from './rateLimiter';
 
 const BASE = 'https://www.okx.com';
-const TF_BAR: Record<TF, string> = { '1H': '1H', '4H': '4H' };
+const TF_BAR: Record<TF, OkxBar> = { '1H': '1H', '4H': '4H' };
+
+/** OKX 캔들 bar 값 — 대소문자를 구분한다(`5m`, `15m`, `1H`, `4H`). */
+export type OkxBar = '1m' | '5m' | '15m' | '1H' | '4H' | '1D';
+
+/** bar 길이(ms) — 부분 봉 거래량을 시간 비율로 보정할 때 쓴다. */
+export const BAR_MS: Record<OkxBar, number> = {
+  '1m': 60_000,
+  '5m': 5 * 60_000,
+  '15m': 15 * 60_000,
+  '1H': 3_600_000,
+  '4H': 4 * 3_600_000,
+  '1D': 24 * 3_600_000,
+};
 
 /** OKX v5 응답 봉투 */
 interface OkxEnvelope<T> {
@@ -316,9 +329,12 @@ interface OiCache {
 let oiCache: OiCache | null = null;
 const OI_TTL_MS = 45_000;
 
-/** 전체 SWAP 미결제약정 — OKX 는 instId 없이 instType 만 주면 전 종목을 한 번에 준다. */
-export async function fetchOpenInterestBoard(): Promise<Map<string, number>> {
-  if (oiCache && Date.now() - oiCache.at < OI_TTL_MS) return oiCache.bySymbol;
+/**
+ * 전체 SWAP 미결제약정 — OKX 는 instId 없이 instType 만 주면 전 종목을 한 번에 준다.
+ *  · `force` 면 캐시를 건너뛴다(스파이크 레이더의 OI 변화 측정용 — 45초 캐시면 변화가 0으로 보인다).
+ */
+export async function fetchOpenInterestBoard(force = false): Promise<Map<string, number>> {
+  if (!force && oiCache && Date.now() - oiCache.at < OI_TTL_MS) return oiCache.bySymbol;
   const rows = await getJson<Array<Record<string, string>>>('/api/v5/public/open-interest?instType=SWAP');
   const bySymbol = new Map<string, number>();
   for (const row of rows) {
@@ -401,9 +417,22 @@ const CANDLE_MAX = 300;
  *  · `bar` 는 대소문자를 구분한다(`1H`, `4H`) — 소문자로 보내면 51000 오류.
  */
 export async function fetchCandles(symbol: string, tf: TF, limit = 200): Promise<Candle[]> {
+  return fetchCandlesBar(symbol, TF_BAR[tf] ?? '1H', limit);
+}
+
+/**
+ * bar 지정 캔들 — 5m/15m 스파이크 · 1H/4H 백테스트가 같은 페이지네이션·정렬 규칙을 쓴다.
+ *  · OKX 는 최신 봉이 0번이고 `after` 는 "그 시각 이전" — 300봉 상한을 넘으면 이어 받는다.
+ *  · `closedOnly` 면 마지막 미완성 봉(row[8]='0')을 버린다(전략 탐지·백테스트용).
+ */
+export async function fetchCandlesBar(
+  symbol: string,
+  bar: OkxBar,
+  limit = 200,
+  options: { closedOnly?: boolean } = {},
+): Promise<Candle[]> {
   const want = Math.max(20, Math.min(1000, Math.round(limit)));
   const instId = toInstId(symbol);
-  const bar = TF_BAR[tf] ?? '1H';
   const out: Candle[] = [];
   let after: number | null = null;
   for (let page = 0; page < 4 && out.length < want; page += 1) {
@@ -413,20 +442,23 @@ export async function fetchCandles(symbol: string, tf: TF, limit = 200): Promise
       (after ? `&after=${after}` : '');
     const rows = await getJson<string[][]>(query);
     if (!rows.length) break;
-    const parsed = rows.map((row) => ({
-      t: Number(row[0]),
-      o: Number(row[1]),
-      h: Number(row[2]),
-      l: Number(row[3]),
-      c: Number(row[4]),
-      // 계약 수량(vol)은 종목마다 단위가 달라 거래량 비율 지표가 왜곡된다 → 기초자산 수량(volCcy).
-      v: Number(row[6] ?? row[5]),
-    }));
+    const parsed = rows
+      .filter((row) => !options.closedOnly || row[8] === '1')
+      .map((row) => ({
+        t: Number(row[0]),
+        o: Number(row[1]),
+        h: Number(row[2]),
+        l: Number(row[3]),
+        c: Number(row[4]),
+        // 계약 수량(vol)은 종목마다 단위가 달라 거래량 비율 지표가 왜곡된다 → 기초자산 수량(volCcy).
+        v: Number(row[6] ?? row[5]),
+      }));
+    if (!parsed.length) break;
     // 이번 페이지는 최신→과거. 다음 페이지 기준(after)은 이번 페이지의 가장 오래된 봉 시각.
     const oldest = Math.min(...parsed.map((c) => c.t));
     out.push(...parsed);
     after = oldest;
-    if (parsed.length < take) break;
+    if (rows.length < take) break;
   }
   // 시간 오름차순 정렬 + 중복 제거(페이지 경계).
   const byTime = new Map<number, Candle>();
