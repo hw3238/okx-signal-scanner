@@ -1183,3 +1183,22 @@
     font-size: 10.5px;
   }
 }
+
+/* 롱숏 레이더 행 — 제목만 블록, 수치 b 는 인라인(줄바꿈 방지) */
+.okx-row small b {
+  display: inline;
+  font-size: inherit;
+  font-weight: 900;
+}
+
+.okx-row small {
+  line-height: 1.45;
+}
+
+.okx-row .okx-bias-bar {
+  margin-top: 6px;
+}
+
+.okx-row .okx-row-side .okx-spark {
+  margin-top: 2px;
+}
