@@ -1,0 +1,27 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141a10"/>
+      <stop offset="0.55" stop-color="#08090b"/>
+      <stop offset="1" stop-color="#050607"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="150" y1="140" x2="370" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D9FF66"/>
+      <stop offset="0.6" stop-color="#B8FF00"/>
+      <stop offset="1" stop-color="#8FD400"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#B8FF00" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#B8FF00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="120" fill="url(#glow)"/>
+  <rect x="9" y="9" width="494" height="494" rx="112" stroke="#B8FF00" stroke-opacity="0.28" stroke-width="4"/>
+  <rect x="132" y="132" width="112" height="112" rx="20" fill="url(#lime)"/>
+  <rect x="268" y="132" width="112" height="112" rx="20" fill="url(#lime)" fill-opacity="0.35"/>
+  <rect x="132" y="268" width="112" height="112" rx="20" fill="url(#lime)" fill-opacity="0.35"/>
+  <rect x="268" y="268" width="112" height="112" rx="20" fill="url(#lime)"/>
+  <path d="M176 300 L222 254 L258 290 L308 216" stroke="#07080A" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+  <path d="M176 340 H336" stroke="#07080A" stroke-width="12" stroke-linecap="round" opacity="0.35"/>
+</svg>

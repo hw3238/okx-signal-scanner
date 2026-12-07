@@ -1,0 +1,8 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
+  "web": "https://hw3238.github.io/okx-signal-scanner/",
+  "notes": "OKX USDT 무기한 전용 COTA — 롱숏/펀딩/오더북 인텔리전스",
+  "version": "1.0.0"
+}

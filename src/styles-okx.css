@@ -1,0 +1,1159 @@
+/* =========================================================================
+   COTA OKX — 프로 트레이딩 터미널 테마 (v1.0.0)
+   · 딥 블랙(#07080A) 베이스 + 네온 라임(#B8FF00) 포인트 + 크림슨(#FF4D6A)
+   · 유리(glass) 카드 · 1px 하이라이트 보더 · 레이디얼 글로우 · tabular-nums
+   · 이 파일은 styles.css **뒤에** 로드되어 OKX 화면만 한 단계 더 밀어 올린다.
+   · 모든 규칙은 `[data-exchange='okx']` 로 스코프되어 다른 테마에는 닿지 않는다.
+   ========================================================================= */
+
+[data-exchange='okx'] {
+  --bg: #07080a;
+  --bg-2: #0a0c10;
+  --card: #0c0e12;
+  --card-2: #111418;
+  --card-3: #161a1f;
+  --ink: #f2f5ec;
+  --ink-2: #b6bfae;
+  --sub: #77806f;
+  --line: #1e241c;
+  --line-soft: #141812;
+  --blue: #b8ff00;
+  --blue-2: #9be600;
+  --blue-soft: rgba(184, 255, 0, 0.12);
+  --up: #3ce68b;
+  --up-soft: rgba(60, 230, 139, 0.13);
+  --down: #ff4d6a;
+  --down-soft: rgba(255, 77, 106, 0.13);
+  --long: #3ce68b;
+  --long-soft: rgba(60, 230, 139, 0.13);
+  --short: #ff4d6a;
+  --short-soft: rgba(255, 77, 106, 0.13);
+  --accent: #b8ff00;
+  --accent-2: #d6ff5c;
+  --accent-soft: rgba(184, 255, 0, 0.12);
+  --accent-ink: #0a0c02;
+  --on-accent: #080a02;
+  --amber: #ffc15e;
+  --amber-soft: rgba(255, 193, 94, 0.12);
+  --green: #3ce68b;
+  --green-soft: rgba(60, 230, 139, 0.13);
+  --bar-bg: rgba(7, 8, 10, 0.72);
+  --overlay: rgba(255, 255, 255, 0.05);
+  --radius: 18px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.95);
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 10px 24px -18px rgba(0, 0, 0, 0.9);
+  --okx-glass: linear-gradient(180deg, rgba(23, 27, 22, 0.92) 0%, rgba(11, 13, 11, 0.94) 100%);
+  --okx-hairline: rgba(255, 255, 255, 0.065);
+  --okx-lime-glow: 0 0 0 1px rgba(184, 255, 0, 0.22), 0 12px 30px -14px rgba(184, 255, 0, 0.35);
+  color-scheme: dark;
+}
+
+/* ---------- 배경: 상단 레이디얼 글로우 + 미세 그리드 ---------- */
+[data-exchange='okx'] body,
+[data-exchange='okx'] .app {
+  background-color: #07080a;
+  background-image:
+    radial-gradient(120% 52% at 50% -12%, rgba(184, 255, 0, 0.1) 0%, rgba(7, 8, 10, 0) 62%),
+    radial-gradient(70% 38% at 100% -6%, rgba(72, 110, 255, 0.07) 0%, rgba(7, 8, 10, 0) 70%),
+    linear-gradient(180deg, #08090c 0%, #07080a 46%, #050608 100%);
+  background-attachment: fixed;
+}
+
+[data-exchange='okx'] .app {
+  position: relative;
+}
+
+[data-exchange='okx'] .app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(90% 46% at 50% 0%, #000 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(90% 46% at 50% 0%, #000 0%, transparent 72%);
+}
+
+[data-exchange='okx'] .app-main,
+[data-exchange='okx'] .app-bar {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 숫자는 전부 고정폭 정렬 ---------- */
+[data-exchange='okx'] .app,
+[data-exchange='okx'] .app * {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ---------- 상단 바: 유리 + 라임 헤어라인 ---------- */
+[data-exchange='okx'] .app-bar {
+  background: linear-gradient(180deg, rgba(9, 11, 9, 0.92) 0%, rgba(7, 8, 10, 0.74) 100%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border-bottom: 1px solid rgba(184, 255, 0, 0.09);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 40px -30px rgba(0, 0, 0, 1);
+}
+
+[data-exchange='okx'] .brand-text b {
+  letter-spacing: 0.06em;
+  font-weight: 900;
+  background: linear-gradient(92deg, #f4ffe0 0%, #b8ff00 58%, #8fe000 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-exchange='okx'] .brand-text span {
+  color: var(--sub);
+  letter-spacing: 0.01em;
+}
+
+[data-exchange='okx'] .exchange-chip {
+  border: 1px solid rgba(184, 255, 0, 0.24);
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.14), rgba(184, 255, 0, 0.05));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset, 0 8px 22px -16px rgba(184, 255, 0, 0.6);
+}
+
+[data-exchange='okx'] .exchange-chip b {
+  color: var(--accent-2);
+  letter-spacing: 0.08em;
+}
+
+[data-exchange='okx'] .auth-chip {
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* ---------- 카드: 유리 + 1px 하이라이트 ---------- */
+[data-exchange='okx'] :is(
+    .summary-card,
+    .signal-card,
+    .menu-hero,
+    .menu-row,
+    .menu-auto,
+    .menu-alt-cta,
+    .mv-card,
+    .mv-panel,
+    .auto-card,
+    .auto-section,
+    .auto-hero,
+    .settings-card,
+    .history-card,
+    .dna-card,
+    .engine-card,
+    .share-frame,
+    .exchange-gate-inner,
+    .exchange-option,
+    .exchange-sheet,
+    .alerts-card,
+    .news-card,
+    .whale-card,
+    .surge-card,
+    .po-card,
+    .okx-panel
+  ) {
+  background: var(--okx-glass);
+  border: 1px solid var(--okx-hairline);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px) saturate(120%);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+}
+
+[data-exchange='okx'] .summary-card {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-exchange='okx'] .summary-card::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(184, 255, 0, 0.55), transparent);
+}
+
+/* ---------- 칩·세그먼트·배지 ---------- */
+[data-exchange='okx'] :is(.counter, .segmented, .select-pill, .quick-chip, .source-chip, .speed-chip) {
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.028);
+}
+
+[data-exchange='okx'] :is(.segmented button.on, .quick-chip.on, .menu-chip.on) {
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.22), rgba(184, 255, 0, 0.1));
+  border-color: rgba(184, 255, 0, 0.42);
+  color: var(--accent-2);
+  box-shadow: 0 0 0 1px rgba(184, 255, 0, 0.12) inset, 0 6px 18px -14px rgba(184, 255, 0, 0.8);
+}
+
+[data-exchange='okx'] .counter.long {
+  color: var(--up);
+  border-color: rgba(60, 230, 139, 0.26);
+  background: rgba(60, 230, 139, 0.08);
+}
+
+[data-exchange='okx'] .counter.short {
+  color: var(--down);
+  border-color: rgba(255, 77, 106, 0.26);
+  background: rgba(255, 77, 106, 0.08);
+}
+
+[data-exchange='okx'] .counter.alt {
+  color: var(--accent-2);
+  border-color: rgba(184, 255, 0, 0.28);
+  background: rgba(184, 255, 0, 0.08);
+}
+
+[data-exchange='okx'] .dot-live {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(184, 255, 0, 0.14), 0 0 12px rgba(184, 255, 0, 0.7);
+}
+
+/* ---------- 버튼 ---------- */
+[data-exchange='okx'] :is(.ghost-btn, .icon-btn, .menu-back) {
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+[data-exchange='okx'] :is(.primary-btn, .summary-refresh, .auto-primary, .okx-cta) {
+  background: linear-gradient(180deg, #d6ff5c 0%, #b8ff00 46%, #96d400 100%);
+  color: #0a0c02;
+  border: 1px solid rgba(214, 255, 92, 0.7);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 14px 30px -16px rgba(184, 255, 0, 0.65);
+  font-weight: 800;
+}
+
+[data-exchange='okx'] :is(.primary-btn, .summary-refresh, .auto-primary):active {
+  transform: translateY(1px);
+}
+
+/* ---------- 하단 내비 ---------- */
+[data-exchange='okx'] .bottom-nav {
+  background: linear-gradient(180deg, rgba(9, 11, 9, 0.86), rgba(6, 7, 9, 0.97));
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border-top: 1px solid rgba(184, 255, 0, 0.1);
+  box-shadow: 0 -18px 40px -28px rgba(0, 0, 0, 1);
+}
+
+[data-exchange='okx'] .bottom-nav button.on {
+  color: var(--accent-2);
+}
+
+[data-exchange='okx'] .bottom-nav button.on .nav-icon {
+  filter: drop-shadow(0 0 10px rgba(184, 255, 0, 0.55));
+}
+
+[data-exchange='okx'] .nav-badge {
+  background: var(--accent);
+  color: #0a0c02;
+  box-shadow: 0 0 10px rgba(184, 255, 0, 0.6);
+}
+
+/* ---------- 차트 카드 ---------- */
+[data-exchange='okx'] .mini-chart {
+  background:
+    radial-gradient(80% 120% at 50% 0%, rgba(184, 255, 0, 0.05), transparent 70%),
+    linear-gradient(180deg, rgba(10, 12, 10, 0.9), rgba(6, 7, 8, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+[data-exchange='okx'] .mini-candles {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+[data-exchange='okx'] .mini-label {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  background: rgba(7, 8, 10, 0.82);
+  border: 1px solid var(--okx-hairline);
+}
+
+[data-exchange='okx'] .mini-label.target {
+  color: var(--up);
+  border-color: rgba(60, 230, 139, 0.35);
+}
+
+[data-exchange='okx'] .mini-label.stop {
+  color: var(--down);
+  border-color: rgba(255, 77, 106, 0.35);
+}
+
+/* ---------- 스크롤·포커스 ---------- */
+[data-exchange='okx'] ::-webkit-scrollbar-thumb {
+  background: #232a20;
+}
+
+[data-exchange='okx'] :focus-visible {
+  outline: 2px solid rgba(184, 255, 0, 0.55);
+  outline-offset: 2px;
+}
+
+/* ---------- 로딩 스켈레톤 ---------- */
+[data-exchange='okx'] .sk-line,
+[data-exchange='okx'] .sk-chart {
+  background: linear-gradient(90deg, #10140f 0%, #1b2317 40%, #10140f 80%);
+  background-size: 220% 100%;
+  animation: okx-shimmer 1.5s linear infinite;
+}
+
+@keyframes okx-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* =========================================================================
+   OKX 인텔리전스 공용 컴포넌트 (롱숏·펀딩·오더북)
+   ========================================================================= */
+
+.okx-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.okx-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 16px 16px 14px;
+  background:
+    radial-gradient(120% 160% at 100% -20%, rgba(184, 255, 0, 0.16), transparent 58%),
+    linear-gradient(180deg, rgba(22, 27, 20, 0.96), rgba(10, 12, 10, 0.96));
+  border: 1px solid rgba(184, 255, 0, 0.16);
+  box-shadow: var(--shadow);
+}
+
+.okx-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(184, 255, 0, 0.6), transparent);
+}
+
+.okx-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.okx-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.okx-hero h2 {
+  margin: 6px 0 4px;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.okx-hero p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+
+.okx-hero-metric {
+  text-align: right;
+  flex: 0 0 auto;
+}
+
+.okx-hero-metric b {
+  display: block;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: var(--accent-2);
+}
+
+.okx-hero-metric span {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--sub);
+  text-transform: uppercase;
+}
+
+.okx-stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.okx-stat {
+  border-radius: 13px;
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.026);
+  padding: 10px 11px;
+}
+
+.okx-stat span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sub);
+  letter-spacing: 0.02em;
+}
+
+.okx-stat b {
+  display: block;
+  margin-top: 3px;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.okx-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.okx-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.okx-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.okx-seg button.on {
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.24), rgba(184, 255, 0, 0.1));
+  color: var(--accent-2);
+  box-shadow: 0 0 0 1px rgba(184, 255, 0, 0.3) inset;
+}
+
+.okx-refresh {
+  margin-left: auto;
+  border: 1px solid rgba(184, 255, 0, 0.25);
+  background: rgba(184, 255, 0, 0.08);
+  color: var(--accent-2);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 7px 11px;
+  border-radius: 10px;
+}
+
+/* 롱숏 비율 바 */
+.okx-bias-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: linear-gradient(90deg, rgba(255, 77, 106, 0.34) 0%, rgba(255, 77, 106, 0.16) 50%, rgba(60, 230, 139, 0.16) 50%, rgba(60, 230, 139, 0.34) 100%);
+  border: 1px solid var(--okx-hairline);
+}
+
+.okx-bias-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(90deg, rgba(60, 230, 139, 0.95), rgba(184, 255, 0, 0.95));
+  box-shadow: 0 0 14px rgba(184, 255, 0, 0.45);
+}
+
+.okx-bias-bar.short i {
+  left: auto;
+  right: 0;
+  background: linear-gradient(270deg, rgba(255, 77, 106, 0.95), rgba(255, 120, 90, 0.95));
+  box-shadow: 0 0 14px rgba(255, 77, 106, 0.45);
+}
+
+.okx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.okx-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--okx-hairline);
+  background: linear-gradient(180deg, rgba(22, 26, 21, 0.9), rgba(11, 13, 11, 0.9));
+}
+
+.okx-row .okx-row-main {
+  min-width: 0;
+}
+
+.okx-row b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.okx-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.okx-row .okx-row-side {
+  text-align: right;
+}
+
+.okx-row .okx-row-side b {
+  font-size: 14px;
+}
+
+.okx-meter {
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.okx-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(60, 230, 139, 0.85), rgba(184, 255, 0, 0.9));
+}
+
+.okx-meter.warn i {
+  background: linear-gradient(90deg, rgba(255, 193, 94, 0.9), rgba(255, 77, 106, 0.9));
+}
+
+.okx-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--okx-hairline);
+  color: var(--ink-2);
+}
+
+.okx-tag.long {
+  color: var(--up);
+  border-color: rgba(60, 230, 139, 0.35);
+  background: rgba(60, 230, 139, 0.1);
+}
+
+.okx-tag.short {
+  color: var(--down);
+  border-color: rgba(255, 77, 106, 0.35);
+  background: rgba(255, 77, 106, 0.1);
+}
+
+.okx-tag.lime {
+  color: var(--accent-2);
+  border-color: rgba(184, 255, 0, 0.35);
+  background: rgba(184, 255, 0, 0.1);
+}
+
+.okx-tag.hot {
+  color: #ffd08a;
+  border-color: rgba(255, 193, 94, 0.4);
+  background: rgba(255, 193, 94, 0.1);
+}
+
+/* 오더북 */
+.okx-book {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.okx-book-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) minmax(84px, 1fr) 72px;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.okx-book-row .okx-book-depth {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  opacity: 0.16;
+}
+
+.okx-book-row.ask .okx-book-depth {
+  background: linear-gradient(90deg, transparent, #ff4d6a);
+}
+
+.okx-book-row.bid .okx-book-depth {
+  background: linear-gradient(90deg, transparent, #3ce68b);
+}
+
+.okx-book-row.ask .okx-book-price {
+  color: var(--down);
+}
+
+.okx-book-row.bid .okx-book-price {
+  color: var(--up);
+}
+
+.okx-book-row span {
+  position: relative;
+  z-index: 1;
+  text-align: right;
+}
+
+.okx-book-row span:first-child {
+  text-align: left;
+}
+
+.okx-book-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  margin: 6px 0;
+  border-radius: 10px;
+  border: 1px dashed rgba(184, 255, 0, 0.3);
+  background: rgba(184, 255, 0, 0.05);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.okx-book-mid b {
+  font-size: 16px;
+  color: var(--accent-2);
+}
+
+/* 펀딩 카운트다운 */
+.okx-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: var(--accent-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.okx-countdown i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: okx-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes okx-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.okx-funding-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 34px;
+}
+
+.okx-funding-bars i {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.9), rgba(184, 255, 0, 0.25));
+}
+
+.okx-funding-bars i.neg {
+  background: linear-gradient(180deg, rgba(255, 77, 106, 0.9), rgba(255, 77, 106, 0.25));
+}
+
+/* 알림/빈 상태 */
+.okx-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 77, 106, 0.3);
+  background: rgba(255, 77, 106, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffc2cd;
+}
+
+.okx-empty {
+  padding: 22px 12px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 12.5px;
+}
+
+/* 시그널 카드 편향 배지 */
+.okx-bias-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ink-2);
+}
+
+.okx-bias-chip.long {
+  color: var(--up);
+  border-color: rgba(60, 230, 139, 0.35);
+  background: rgba(60, 230, 139, 0.09);
+}
+
+.okx-bias-chip.short {
+  color: var(--down);
+  border-color: rgba(255, 77, 106, 0.35);
+  background: rgba(255, 77, 106, 0.09);
+}
+
+.okx-bias-chip.contra {
+  color: #ffd08a;
+  border-color: rgba(255, 193, 94, 0.4);
+  background: rgba(255, 193, 94, 0.1);
+}
+
+@media (max-width: 640px) {
+  .okx-stat-row {
+    gap: 6px;
+  }
+  .okx-stat b {
+    font-size: 15px;
+  }
+  .okx-hero h2 {
+    font-size: 19px;
+  }
+}
+
+/* ---------- 오더북 화면 ---------- */
+.okx-panel {
+  border-radius: 18px;
+  padding: 14px;
+  background: var(--okx-glass);
+  border: 1px solid var(--okx-hairline);
+  box-shadow: var(--shadow);
+}
+
+.okx-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.okx-panel-head b {
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.okx-panel-head span {
+  font-size: 11px;
+}
+
+.okx-book-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.okx-book-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.okx-book-title b {
+  display: block;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.okx-book-title small {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--sub);
+}
+
+.okx-book-imbalance {
+  display: flex;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.okx-book-symbols {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 10px 0 2px;
+  margin-top: 10px;
+  scrollbar-width: none;
+}
+
+.okx-book-symbols::-webkit-scrollbar {
+  display: none;
+}
+
+.okx-sym-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--okx-hairline);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 999px;
+}
+
+.okx-sym-chip.on {
+  color: var(--accent-2);
+  border-color: rgba(184, 255, 0, 0.45);
+  background: rgba(184, 255, 0, 0.12);
+  box-shadow: 0 0 0 1px rgba(184, 255, 0, 0.12) inset;
+}
+
+.okx-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.okx-wall {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(184, 255, 0, 0.22);
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.08), rgba(184, 255, 0, 0.03));
+}
+
+.okx-wall b {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.okx-wall span:last-child {
+  font-size: 11px;
+}
+
+.okx-spark {
+  display: block;
+  margin-top: 4px;
+  margin-left: auto;
+  opacity: 0.9;
+}
+
+.okx-bias-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 2px;
+}
+
+/* =========================================================================
+   시장 스트립 — 터미널 헤더 티커 줄
+   ========================================================================= */
+.okx-strip {
+  position: relative;
+  border-radius: 16px;
+  padding: 10px 12px 9px;
+  background:
+    radial-gradient(120% 180% at 0% -40%, rgba(184, 255, 0, 0.08), transparent 60%),
+    linear-gradient(180deg, rgba(18, 22, 17, 0.94), rgba(9, 11, 9, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 14px 30px -22px rgba(0, 0, 0, 1);
+  overflow: hidden;
+}
+
+.okx-strip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.okx-strip-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.okx-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  animation: okx-pulse 1.8s ease-in-out infinite;
+}
+
+.okx-strip-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.okx-strip-rows {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.okx-tick {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 6px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.022);
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.okx-tick:active {
+  background: rgba(184, 255, 0, 0.07);
+  border-color: rgba(184, 255, 0, 0.35);
+}
+
+.okx-tick-base {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.okx-tick-price {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.okx-tick-change {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+  font-weight: 800;
+  margin-top: -2px;
+}
+
+.okx-tick-funding {
+  grid-column: 1 / -1;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.okx-breadth {
+  position: relative;
+  height: 3px;
+  margin-top: 9px;
+  border-radius: 999px;
+  background: rgba(255, 77, 106, 0.5);
+  overflow: hidden;
+}
+
+.okx-breadth i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, rgba(60, 230, 139, 0.9), rgba(184, 255, 0, 0.9));
+}
+
+@media (max-width: 420px) {
+  .okx-strip-rows {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .okx-tick {
+    padding: 6px 6px;
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .okx-tick-price {
+    font-size: 11.5px;
+  }
+}
+
+/* =========================================================================
+   시그널 카드 · 요약 카드 — 터미널 밀도 업그레이드
+   ========================================================================= */
+[data-exchange='okx'] .signal-card {
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 14px 14px 13px;
+  gap: 9px;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(184, 255, 0, 0.045), transparent 55%),
+    linear-gradient(180deg, rgba(19, 23, 18, 0.94), rgba(10, 12, 10, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.065);
+}
+
+[data-exchange='okx'] .signal-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--up), rgba(60, 230, 139, 0) 62%);
+  opacity: 0.85;
+}
+
+[data-exchange='okx'] .signal-card.short::before {
+  background: linear-gradient(90deg, var(--down), rgba(255, 77, 106, 0) 62%);
+}
+
+[data-exchange='okx'] .signal-card:hover {
+  border-color: rgba(184, 255, 0, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 40px -26px rgba(0, 0, 0, 1),
+    0 0 0 1px rgba(184, 255, 0, 0.06);
+}
+
+[data-exchange='okx'] .signal-card .price {
+  font-size: 29px;
+  font-weight: 900;
+  letter-spacing: -1.1px;
+}
+
+[data-exchange='okx'] .signal-card .roi-value {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -1px;
+}
+
+[data-exchange='okx'] .signal-card .rr-pill {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.028);
+}
+
+[data-exchange='okx'] .signal-card .rr-pill b {
+  color: var(--accent-2);
+}
+
+[data-exchange='okx'] .badge-col .badge {
+  border-radius: 7px;
+  letter-spacing: 0.01em;
+}
+
+[data-exchange='okx'] .badge-col .badge.rec {
+  background: linear-gradient(180deg, rgba(184, 255, 0, 0.22), rgba(184, 255, 0, 0.1));
+  color: var(--accent-2);
+  border: 1px solid rgba(184, 255, 0, 0.35);
+}
+
+/* 요약 카드 — 필터를 더 촘촘하게 */
+[data-exchange='okx'] .summary-card {
+  border-radius: 16px;
+  padding: 14px;
+  gap: 0;
+}
+
+[data-exchange='okx'] .summary-title {
+  letter-spacing: -0.02em;
+}
+
+[data-exchange='okx'] .summary-title b {
+  font-size: 24px;
+  font-weight: 900;
+}
+
+[data-exchange='okx'] .counter-row {
+  gap: 5px;
+}
+
+[data-exchange='okx'] .counter {
+  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+[data-exchange='okx'] .search-box {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+[data-exchange='okx'] .filter-grid {
+  gap: 7px;
+}
+
+[data-exchange='okx'] .rescan {
+  background: linear-gradient(180deg, #d6ff5c 0%, #b8ff00 48%, #93cf00 100%);
+  color: #080a02;
+  border: 1px solid rgba(214, 255, 92, 0.55);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset, 0 12px 26px -16px rgba(184, 255, 0, 0.7);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}

@@ -1,0 +1,14 @@
+{
+	"appId": "com.cota.okx",
+	"appName": "COTA OKX",
+	"webDir": "dist",
+	"server": {
+		"url": "https://hw3238.github.io/okx-signal-scanner/",
+		"androidScheme": "https",
+		"cleartext": false
+	},
+	"android": {
+		"allowMixedContent": false,
+		"webContentsDebuggingEnabled": false
+	}
+}
