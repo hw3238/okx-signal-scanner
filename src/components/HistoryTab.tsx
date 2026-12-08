@@ -180,9 +180,9 @@ export function HistoryTab({
                 <span className="stat-sub">목표 달성 · 손절 종료 기준</span>
               </div>
               <div className="stat">
-                <span className="stat-label">실현 {leverage}x 수익률</span>
+                <span className="stat-label">실현 {leverage}x 합산 수익률</span>
                 <b className={tone(pct.realizedRoi)}>{fmtPct(pct.realizedRoi, 2)}</b>
-                <span className="stat-sub">손절가 거리 가중 · 평균 {statsAll.avgR.toFixed(2)}R</span>
+                <span className="stat-sub">건별 수익률 단순 합 · 손절가 거리 가중 · 평균 {statsAll.avgR.toFixed(2)}R</span>
               </div>
               <div className="stat">
                 <span className="stat-label">진행중 평가</span>
