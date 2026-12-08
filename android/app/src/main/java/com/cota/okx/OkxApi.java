@@ -608,6 +608,9 @@ public final class OkxApi {
             row.put("state", a.optString("state", ""));
             String slPx = a.optString("slTriggerPx", "");
             String tpPx = a.optString("tpTriggerPx", "");
+            // ★ 정규화한 행에도 원문 트리거를 남긴다 — positions() 가 이 값으로 SL/TP 를 채운다.
+            row.put("slTriggerPx", slPx);
+            row.put("tpTriggerPx", tpPx);
             if (!slPx.isEmpty() && num(slPx) > 0) {
                 row.put("planType", "pos_loss");
                 row.put("triggerPrice", slPx);

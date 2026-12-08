@@ -7,7 +7,7 @@
  *  3) 총점 = Σ(가중치 × 신용도) × (1 − 추격 감점) 이 성립하는지, 가중치 합이 100인지
  *  4) 매매 플랜(진입·목표·손절·손익비·레버리지) — 손절은 직전 스윙 저점 아래, 목표는 **2.5R 이상**
  *  5) 유니버스(주식선물·FX 제외) · 필터 · 정렬 · 원클릭 주문용 시그널 변환
- *  6) 마지막으로 **실제 비트겟 API** 캔들로 3종목을 점수화해 값이 유한·정상 범위인지
+ *  6) 마지막으로 **실제 OKX API** 캔들로 3종목을 점수화해 값이 유한·정상 범위인지
  */
 import type { Candle, Contract, Ticker } from '../src/engine/types';
 import {
@@ -418,7 +418,7 @@ function midPickOf(): SurgePick {
 }
 
 /* ------------------------------------------------------------------ *
- * 10) 실제 비트겟 API 교차검증 (상위 3종목)
+ * 10) 실제 OKX API 교차검증 (상위 3종목)
  * ------------------------------------------------------------------ */
 
 async function live() {
@@ -458,7 +458,7 @@ async function live() {
         ? `${p.score}점 ${p.passed}/6 · 하위 ${p.rangePosPct.toFixed(0)}%${p.chase ? ' 🚫추격' : ''} · 진입 ${p.plan.entry} 목표 ${p.plan.target.toFixed(6)} 손절 ${p.plan.stop.toFixed(6)} · ${p.plan.rr.toFixed(1)}R`
         : 'null',
     );
-    check(`라이브 ${row.base}: 현재가 = 비트겟 티커`, !!p && near(p.price, row.ticker.last, 1e-9), p ? `${p.price} / ${row.ticker.last}` : 'null');
+    check(`라이브 ${row.base}: 현재가 = OKX 티커`, !!p && near(p.price, row.ticker.last, 1e-9), p ? `${p.price} / ${row.ticker.last}` : 'null');
   }
 }
 

@@ -307,6 +307,33 @@ export default function App() {
     setTab(next);
   }, []);
 
+  /**
+   * 화면 전환 스크롤 — ① 도구를 열면 맨 위부터(이전 화면 위치가 남아 중간부터 보이던 문제),
+   *  ② 도구에서 허브로 돌아오면 보던 자리로, ③ 탭을 바꾸면 맨 위부터.
+   */
+  const hubScrollRef = useRef(0);
+  const prevViewRef = useRef<MenuView | null>(null);
+  const prevTabRef = useRef<Tab>(tab);
+  useEffect(() => {
+    const prevView = prevViewRef.current;
+    const prevTab = prevTabRef.current;
+    prevViewRef.current = menuView;
+    prevTabRef.current = tab;
+    if (prevTab !== tab) {
+      if (tab === 'menu') hubScrollRef.current = 0;
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (!prevView && menuView) {
+      hubScrollRef.current = window.scrollY;
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (prevView && !menuView) {
+      window.scrollTo(0, hubScrollRef.current);
+    }
+  }, [tab, menuView]);
+
   /** 메뉴 하위 화면 전환 */
   const openMenuView = useCallback((next: MenuView | null) => {
     setMenuView(next);

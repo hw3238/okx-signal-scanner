@@ -14,7 +14,7 @@ import { installE2EStubs, seedAuthSession } from './lib/auth-seed.mjs';
 const PORT = 4177;
 const URL = `http://127.0.0.1:${PORT}/`;
 const OUT = 'docs/screens';
-const BG = 'https://api.bitget.com';
+const OKX = 'https://www.okx.com';
 
 function waitForServer(url, timeoutMs = 40000) {
   const start = Date.now();
@@ -54,11 +54,33 @@ const check = (name, ok, detail) => {
 const num = (t) => Number(String(t ?? '').replace(/[^0-9.-]/g, ''));
 const close = (a, b, tol) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol;
 
-async function bgJson(path) {
-  const res = await fetch(`${BG}${path}`);
+async function okxJson(path) {
+  const res = await fetch(`${OKX}${path}`);
   const body = await res.json();
-  if (body.code !== '00000') throw new Error(`${path} ${body.code}`);
+  if (body.code !== '0') throw new Error(`${path} ${body.code}`);
   return body.data;
+}
+
+/**
+ * OKX 펀딩비를 8시간 환산(%)으로 — 화면(스퀴즈 레이더)과 같은 단위로 맞춘다.
+ *  · OKX 는 4시간 주기 종목도 있어 `fundingRate × (8 / 주기)` 로 환산해야 값이 맞는다.
+ */
+async function okxFunding8h(bases) {
+  const map = new Map();
+  for (const base of bases) {
+    try {
+      const rows = await okxJson(`/api/v5/public/funding-rate?instId=${encodeURIComponent(base)}-USDT-SWAP`);
+      const row = rows[0];
+      if (!row) continue;
+      const native = Number(row.fundingRate) * 100;
+      const span = Number(row.nextFundingTime) - Number(row.fundingTime);
+      const interval = span > 0 ? span / 3_600_000 : 8;
+      map.set(base, native * (8 / interval));
+    } catch {
+      /* 개별 실패는 건너뛴다 */
+    }
+  }
+  return map;
 }
 
 const run = async () => {
@@ -172,15 +194,19 @@ const run = async () => {
   /* ---------- 2) 시황: 공포·탐욕 + 펀딩/OI 스퀴즈 ---------- */
   await page.locator('.bottom-nav button[data-tab="market"]').click();
   await page.waitForTimeout(2600);
+  // 공포·탐욕은 외부 API(alternative.me)라 2~5초 걸린다 — 숫자가 뜬 뒤에 읽는다(고정 대기 2600ms 만으로는 흔들린다).
+  await page
+    .waitForFunction(() => {
+      const t = document.querySelector('.fear-gauge b')?.textContent?.trim();
+      return !!t && t !== '—';
+    }, { timeout: 20000 })
+    .catch(() => {});
+  await page.waitForTimeout(300);
 
   const fngRaw = await (await fetch('https://api.alternative.me/fng/?limit=2&format=json')).json();
   const fngValue = Number(fngRaw.data[0].value);
   // 펀딩비는 몇 분 단위로도 움직인다 — 화면을 읽기 전/후 두 스냅숏 중 하나와 맞으면 일치로 본다.
-  const fundingMap = (rows) =>
-    new Map(rows.map((f) => [String(f.symbol).replace(/USDT$/, ''), Number(f.fundingRate) * 100]));
-  const fundingBefore = fundingMap(
-    await bgJson('/api/v2/mix/market/current-fund-rate?productType=USDT-FUTURES').catch(() => []),
-  );
+  const fundingBefore = new Map();
   const market = await page.evaluate(() => {
     const squeeze = [...document.querySelectorAll('.squeeze-list li')].filter((li) => li.querySelector('.squeeze-badge')).map((li) => ({
       base: li.querySelector('.squeeze-main b')?.textContent?.trim(),
@@ -204,9 +230,8 @@ const run = async () => {
   check('시황: 390px 오버플로 0건', !market.overflow);
 
   if (market.squeeze.length) {
-    const fundingAfter = fundingMap(
-      await bgJson('/api/v2/mix/market/current-fund-rate?productType=USDT-FUTURES').catch(() => []),
-    );
+    const bases = [...new Set(market.squeeze.map((s) => s.base))];
+    const fundingAfter = await okxFunding8h(bases);
     // 펀딩비는 프리미엄 지수에 따라 분 단위로도 움직인다 → 값이 클수록 상대 오차(8%)까지 허용하고,
     // 0에 가까운 값은 0.0008%p 절대 오차로 본다(위조 데이터라면 이 범위에 들지 않는다).
     const fundingClose = (shown, api) => close(shown, api, Math.max(0.0008, Math.abs(api) * 0.08));
@@ -215,7 +240,7 @@ const run = async () => {
       const cands = [fundingBefore.get(s.base), fundingAfter.get(s.base)].filter((v) => Number.isFinite(v));
       return cands.length === 0 || !cands.some((api) => fundingClose(shown, api));
     });
-    check('스퀴즈 펀딩비 = 비트겟 API 값', mismatched.length === 0, mismatched.map((m) => `${m.base} ${m.rate}`).join(' ') || `${market.squeeze.length}건 일치`);
+    check('스퀴즈 펀딩비 = OKX API 값(8시간 환산)', mismatched.length === 0, mismatched.map((m) => `${m.base} ${m.rate}`).join(' ') || `${market.squeeze.length}건 일치`);
     const bad = market.squeeze.filter((s) => {
       const rate = num(s.rate);
       if (rate >= 0.05) return s.badge !== '롱 스퀴즈 주의';
@@ -253,9 +278,9 @@ const run = async () => {
   }));
   const removed = ['propr', 'doppel', 'lag', 'kimchi', 'fee', 'sizing'];
   check(
-    '메뉴 허브: 18개 도구(6종 제거 · 신규 4종 포함)',
-    hub.rows.length === 18 &&
-      ['alerts', 'surge', 'spike', 'positions', 'heatmap', 'backtestLab', 'dna', 'magnet', 'sector', 'whale', 'news'].every((k) =>
+    '메뉴 허브: 17개 그룹 도구(19종 중 자동매매·알트 제외 · 6종 제거)',
+    hub.rows.length === 17 &&
+      ['alerts', 'surge', 'peakShort', 'spike', 'positions', 'heatmap', 'backtestLab', 'dna', 'magnet', 'sector', 'whale', 'news'].every((k) =>
         hub.rows.includes(k),
       ) &&
       removed.every((k) => !hub.rows.includes(k)),
@@ -466,8 +491,8 @@ const run = async () => {
   }));
   await dpage.screenshot({ path: `${OUT}/36-menu-desktop.png` });
   check(
-    '데스크톱: 메뉴 허브 18도구(자동매매 포함) · 오버플로 0건',
-    desk.rows === 16 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
+    '데스크톱: 메뉴 허브 17도구 + 자동매매 · 오버플로 0건',
+    desk.rows === 17 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
     JSON.stringify(desk),
   );
   await desktop.close();

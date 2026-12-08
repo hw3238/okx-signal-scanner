@@ -24,7 +24,7 @@ import {
 } from '../lib/autotrade';
 import { NumField } from './ui';
 import { EXCHANGES, type Exchange } from '../lib/exchange';
-import { APP_VERSION, APK_DOWNLOAD_URL } from '../lib/update';
+import { APP_VERSION, APK_DOWNLOAD_URL, AUTOTRADE_MIN_APK } from '../lib/update';
 import { accountKindLabel } from '../lib/bitgetUta';
 import { openExternalUrl } from '../lib/native';
 
@@ -323,10 +323,10 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
 
       {api.bridgeMissing && (
         <div className="auto-note danger" data-auto-bridge-missing>
-          <b>앱 업데이트가 필요합니다 (v1.6.0+)</b>
+          <b>앱 업데이트가 필요합니다 (v{AUTOTRADE_MIN_APK}+)</b>
           <p>
-            지금 설치된 COTA 앱에는 자동매매 네이티브 기능이 없습니다. 아래 버튼으로 v1.6.0 이상 APK를 설치하면
-            키 연결과 24시간 감시가 동작합니다. (설치 후 기존 설정·기록은 그대로 유지됩니다)
+            지금 설치된 COTA 앱에는 자동매매 네이티브 기능이 없습니다. 아래 버튼으로 v{AUTOTRADE_MIN_APK} 이상 APK를
+            설치하면 키 연결과 24시간 감시가 동작합니다. (설치 후 기존 설정·기록은 그대로 유지됩니다)
           </p>
           <button type="button" className="auto-primary" onClick={() => void openExternalUrl(APK_DOWNLOAD_URL)}>
             ⬇︎ COTA v{APP_VERSION} APK 받기
@@ -338,7 +338,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
         <div className="auto-note" data-auto-browser-note>
           <b>지금은 브라우저입니다 — 모의 시뮬레이션 모드</b>
           <p>
-            실제 주문·24시간 감시는 COTA 안드로이드 앱(v1.6.0+)에서만 동작합니다. 브라우저에서는 같은
+            실제 주문·24시간 감시는 COTA 안드로이드 앱(v{AUTOTRADE_MIN_APK}+)에서만 동작합니다. 브라우저에서는 같은
             안전장치 규칙으로 어떤 시그널이 통과/거부되는지 미리 확인할 수 있어요. API 키는 앱 기기
             안에만 저장되고, 웹뷰로 Secret이 내려오지 않습니다.
           </p>
@@ -435,7 +435,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
                 type="text"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="예: bg_9f3k…"
+                placeholder="예: 1a2b3c4d-…"
                 autoComplete="off"
                 spellCheck={false}
                 data-auto-input="key"

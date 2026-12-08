@@ -265,7 +265,7 @@ export function ScannerTab({
               진행 중 시그널 <span className="dot-live" /> <b>{openSignals.length}</b>
             </div>
             <div className="summary-sub">
-              {EXCHANGES[exchange].marketLine} · {marketCount}개 마켓 · {qualified}개 마켓 시그널
+              {EXCHANGES[exchange].marketLine} · {marketCount}개 마켓 · {qualified}개 마켓 신호
             </div>
           </div>
           <div className="scan-actions">

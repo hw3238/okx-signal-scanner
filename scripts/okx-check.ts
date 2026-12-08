@@ -147,11 +147,29 @@ check(
   `${contracts.length}종목`,
 );
 check('실 API: 주식·지수 상품 제외', !contracts.some((c) => /^(SKHYNIX|AAPL|US100|CSOP)/.test(c.base)), 'SKHYNIX·AAPL·US100 없음');
+/**
+ * 토큰화 주식·ETF 누출 검사 — OKX 는 이름 목록에 없는 종목(SNDK·SPY·QQQ·ABBV…)을 계속 상장한다.
+ *  · 거래소 분류(instCategory 1=코인)로 걸러지지 않으면 히트맵·고래 테이프·시그널에 주식이 섞인다.
+ *  · 이름 기반 필터만 남으면 이 검사가 바로 실패한다(회귀 방지).
+ */
+const EQUITY_LEAK = ['SNDK', 'SKHYNIX', 'AAPL', 'TSLA', 'SPY', 'QQQ', 'ABBV', 'JNJ', 'XBI', 'TLT', 'XAU', 'CL'];
+const leaked = contracts.filter((c) => EQUITY_LEAK.includes(c.base));
+check('실 API: 토큰화 주식·ETF·원자재 누출 0', leaked.length === 0, leaked.map((c) => c.base).join(',') || '누출 0');
+check(
+  '실 API: 코인 마켓 수 200~400(주식 247종 제외)',
+  contracts.length > 200 && contracts.length < 400,
+  `${contracts.length}개`,
+);
 const btc = contracts.find((c) => c.symbol === 'BTCUSDT');
 check('실 API: BTC 계약 스펙', !!btc && (btc.decimals ?? 99) <= 8 && (btc.minTradeNum ?? 0) > 0, JSON.stringify({ d: btc?.decimals, step: btc?.priceEndStep, min: btc?.minTradeNum, vp: btc?.volumePlace }));
 
 const tickers = await fetchTickers();
 check('실 API: 티커', tickers.length > 100 && tickers.every((t) => t.last > 0), `${tickers.length}종목`);
+check(
+  '실 API: 티커에도 주식 없음',
+  !tickers.some((t) => ['SNDKUSDT', 'SKHYNIXUSDT', 'AAPLUSDT', 'SPYUSDT', 'XAUUSDT'].includes(t.symbol)),
+  tickers.some((t) => ['SNDKUSDT', 'AAPLUSDT'].includes(t.symbol)) ? '주식 티커 포함' : '코인만',
+);
 const btcTicker = tickers.find((t) => t.symbol === 'BTCUSDT');
 check('실 API: BTC 거래대금 > $100M', (btcTicker?.quoteVolume ?? 0) > 100_000_000, `$${Math.round((btcTicker?.quoteVolume ?? 0) / 1e6)}M`);
 

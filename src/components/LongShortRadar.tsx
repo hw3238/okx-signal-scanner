@@ -50,15 +50,19 @@ function scoreTone(score: number): 'long' | 'short' | 'flat' {
   return 'flat';
 }
 
+/**
+ * 카드에 붙는 방향 라벨과 같은 기준 — 추정 모드에서는 롱 비중(bias), 원본 통계면 점수.
+ *  · 통계 숫자(롱 우위 N)와 필터가 이 기준을 같이 써야 '숏 우위 0'인데 숏 우위 카드가 보이는
+ *    모순이 생기지 않는다.
+ */
+function rowTone(row: RadarRow): 'long' | 'short' | 'flat' {
+  if (row.estimated) return row.summary.bias === 'long' ? 'long' : row.summary.bias === 'short' ? 'short' : 'flat';
+  return scoreTone(row.score);
+}
+
 function RadarCard({ row }: { row: RadarRow }) {
   // 추정 모드에서는 점수(테이커·추세 포함)보다 **롱 비중**이 화면의 방향 라벨과 일치해야 한다.
-  const tone = row.estimated
-    ? row.summary.bias === 'long'
-      ? 'long'
-      : row.summary.bias === 'short'
-        ? 'short'
-        : 'flat'
-    : scoreTone(row.score);
+  const tone = rowTone(row);
   const series = row.account.map((p) => p.ratio);
   const longPct = Math.round(row.summary.accountLongPct);
   const positionPct = Math.round(row.summary.positionLongPct);
@@ -117,8 +121,8 @@ export function LongShortRadar({ state }: { state: ScanState }) {
 
   const view = useMemo(() => {
     let list = rows;
-    if (filter === 'long') list = list.filter((r) => r.score >= 22 && !r.summary.divergence);
-    if (filter === 'short') list = list.filter((r) => r.score <= -22 && !r.summary.divergence);
+    if (filter === 'long') list = list.filter((r) => rowTone(r) === 'long' && !r.summary.divergence);
+    if (filter === 'short') list = list.filter((r) => rowTone(r) === 'short' && !r.summary.divergence);
     if (filter === 'split') list = list.filter((r) => r.summary.divergence);
     const sorted = [...list];
     if (sort === 'score') sorted.sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
@@ -127,8 +131,8 @@ export function LongShortRadar({ state }: { state: ScanState }) {
     return sorted;
   }, [rows, filter, sort]);
 
-  const longCount = rows.filter((r) => r.score >= 22).length;
-  const shortCount = rows.filter((r) => r.score <= -22).length;
+  const longCount = rows.filter((r) => rowTone(r) === 'long').length;
+  const shortCount = rows.filter((r) => rowTone(r) === 'short').length;
   const splitCount = rows.filter((r) => r.summary.divergence).length;
   const netScore = rows.length ? Math.round(rows.reduce((sum, r) => sum + r.score, 0) / rows.length) : 0;
   const estimatedCount = rows.filter((r) => r.estimated).length;

@@ -1,6 +1,6 @@
 /** 앱 버전과 업데이트 확인 (GitHub Releases 연동) */
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.1.2';
 /**
  * 핸드폰 알림(네이티브)이 실제로 동작하는 최소 APK 버전.
  *  · COTA OKX 는 1.0.0 첫 배포부터 `notifySignal`·`alertsSync` 브리지를 갖고 있다.
@@ -10,6 +10,8 @@ export const APP_VERSION = '1.1.1';
 export const NOTIFY_MIN_APK = '1.0.0';
 /** 백그라운드 폰 알림(앱을 꺼도 오는 알림)이 동작하는 최소 APK — OKX 1.0.0부터 AlertMonitorService 포함 */
 export const ALERT_MIN_APK = '1.0.0';
+/** 자동매매 네이티브 브리지(키 저장·주문·포지션)가 있는 최소 APK — OKX 1.0.0 첫 배포부터 포함 */
+export const AUTOTRADE_MIN_APK = '1.0.0';
 export const REPO = 'hw3238/okx-signal-scanner';
 export const PAGES_URL = 'https://hw3238.github.io/okx-signal-scanner/';
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;

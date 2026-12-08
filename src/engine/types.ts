@@ -123,7 +123,7 @@ export interface StrategyMeta {
 /** 전수 백테스트 기준일·표본 — UI 표기용 */
 export const BENCH_INFO = {
   at: '2026-11-23',
-  universe: 'USDT-M 150개 마켓 × 1H/4H 500봉',
+  universe: '150개 코인 선물 마켓 × 1H/4H 500봉',
   fee: '테이커 왕복 0.12% 차감',
 };
 

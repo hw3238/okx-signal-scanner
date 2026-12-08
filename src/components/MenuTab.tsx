@@ -191,7 +191,7 @@ const GROUPS: Array<{ key: Exclude<CategoryKey, 'all'>; title: string; items: Me
         key: 'heatmap',
         emoji: '🗺️',
         title: '전 종목 마켓 히트맵',
-        desc: '448종목 24h 거래대금 타일 · 섹터 필터',
+        desc: '전 종목 24h 거래대금 타일 · 섹터 필터',
         tag: '전 종목',
         hot: true,
         keywords: '히트맵 트리맵 섹터 마켓맵 지도',
@@ -460,7 +460,7 @@ export function MenuTab({
                 {c.label}
                 <i>
                   {c.key === 'all'
-                    ? GROUPS.reduce((n, g) => n + g.items.length, 0)
+                    ? MENU_TOOL_COUNT
                     : (GROUPS.find((g) => g.key === c.key)?.items.length ?? 0)}
                 </i>
               </button>

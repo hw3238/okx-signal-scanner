@@ -74,6 +74,7 @@ import {
   type OkxKeyState,
   type OkxPosition,
 } from '../lib/native';
+import { AUTOTRADE_MIN_APK } from '../lib/update';
 
 const CONFIG_KEY = 'cota.autotrade.config.v1';
 const RUNTIME_KEY = 'cota.autotrade.runtime.v1';
@@ -276,7 +277,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
 
   const testConnection = useCallback(async () => {
     if (!supported) {
-      setError('브라우저에서는 실제 계좌 연결을 시험할 수 없습니다. COTA 안드로이드 앱(v1.5.0+)에서 사용하세요.');
+      setError(`브라우저에서는 실제 계좌 연결을 시험할 수 없습니다. COTA 안드로이드 앱(v${AUTOTRADE_MIN_APK}+)에서 사용하세요.`);
       return null;
     }
     setBusy('test');
@@ -312,7 +313,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   const saveKeys = useCallback(
     async (input: { apiKey: string; secret: string; passphrase: string; demo: boolean }) => {
       if (!supported) {
-        setError('브라우저에서는 키를 저장할 수 없습니다. COTA 안드로이드 앱(v1.5.0+)에서 연결하세요.');
+        setError(`브라우저에서는 키를 저장할 수 없습니다. COTA 안드로이드 앱(v${AUTOTRADE_MIN_APK}+)에서 연결하세요.`);
         return false;
       }
       if (!input.apiKey.trim() || !input.secret.trim() || !input.passphrase.trim()) {
@@ -702,7 +703,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
       log({
         at: Date.now(),
         level: 'info',
-        text: `모의 시뮬레이션 모드로 켰습니다(브라우저). 앱(APK v1.5.0+)에서는 24시간 감시가 실제로 돌아갑니다.`,
+        text: `모의 시뮬레이션 모드로 켰습니다(브라우저). 앱(APK v${AUTOTRADE_MIN_APK}+)에서는 24시간 감시가 실제로 돌아갑니다.`,
       });
       simulate(next);
     }
@@ -769,7 +770,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
       if (!supported) {
         const text = `[모의 체결] ${signal.base} ${signal.side === 'long' ? '롱' : '숏'} ${plan.qty} @ ${signal.entry} · 리스크 ${fmtUsdt(plan.riskUsd)}`;
         setRuntime((prev) => markTraded(pushLog(prev, { at: Date.now(), level: 'fill', text, symbol: signal.symbol, side: signal.side }), signalKeyOf(signal)));
-        return { ok: true, simulated: true, message: '모의 체결로 기록했습니다. 실제 주문은 앱(v1.5.0+)에서만 나갑니다.' };
+        return { ok: true, simulated: true, message: `모의 체결로 기록했습니다. 실제 주문은 앱(v${AUTOTRADE_MIN_APK}+)에서만 나갑니다.` };
       }
 
       const params: PlaceOrderParams = buildOrderParams({

@@ -73,7 +73,7 @@ export function EngineTab({ state, swapLog, leverage, onRescan, onClearLog }: Pr
             채택합니다. 고빈도라는 이유만으로 저승률 기법이 고승률 기법을 밀어내지 못합니다.
           </p>
           <p className="hero-tight">
-            지금 실린 매매법은 상위 트레이더 기법을 실제 OKX {BENCH_INFO.universe}에 전수 백테스트해
+            지금 실린 매매법은 상위 트레이더 기법을 실제 {BENCH_INFO.universe} 데이터로 전수 백테스트해
             승률·기대값이 검증된 것만 남긴 것입니다({BENCH_INFO.at} · {BENCH_INFO.fee}).
           </p>
           <p className="hero-tight">
@@ -195,7 +195,7 @@ export function EngineTab({ state, swapLog, leverage, onRescan, onClearLog }: Pr
           ))}
         </ul>
         <p className="table-note">
-          <b>전수 검증</b>은 {BENCH_INFO.at} 실제 OKX {BENCH_INFO.universe} 전수 백테스트 성적입니다
+          <b>전수 검증</b>은 {BENCH_INFO.at} {BENCH_INFO.universe} 전수 백테스트 성적입니다
           ({BENCH_INFO.fee}). 채택 규칙은 두 층입니다 — ① 마켓 최근 60봉에서 표본 {MIN_TRADES}건 이상 ·
           승률 {MIN_WINRATE}% · 손익비 {MIN_RR}R을 넘으면 <b>마켓 실측</b>으로 채택, ② 표본이 모자라도 전수
           승률 {BENCH_GATE.minWinRate}% · 기대값 {BENCH_GATE.minExp}R를 넘은 기법은 마켓에 반증(연속 손실·승률

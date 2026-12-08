@@ -704,7 +704,7 @@ export function SettingsTab({
           })}
         </div>
         <div className="alerts-hint">
-          앱이 꺼져 있어도 받으려면 APK v1.5.8 이상이 필요합니다 · 현재 {apkVersion ? `v${apkVersion}` : '웹'}
+          앱이 꺼져 있어도 받으려면 APK v{ALERT_MIN_APK} 이상이 필요합니다 · 현재 {apkVersion ? `v${apkVersion}` : '웹'}
         </div>
 
         <div className={`update-status ${testNote ? 'on' : ''}`}>

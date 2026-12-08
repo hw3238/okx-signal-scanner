@@ -1,8 +1,8 @@
 {
-  "versionCode": 3,
-  "versionName": "1.1.1",
+  "versionCode": 4,
+  "versionName": "1.1.2",
   "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
   "web": "https://hw3238.github.io/okx-signal-scanner/",
-  "notes": "OKX USDT 무기한 전용 COTA — 🪂 고점 숏 탐지기(급등 고점 꺾임 6요건 · 숏 TP1/TP2/손절) 추가, 메뉴 19종",
-  "version": "1.1.1"
+  "notes": "OKX USDT 무기한 전용 COTA — 전수 점검 패치: 토큰화 주식·ETF가 코인 화면에 섞이던 문제, 포지션 관제탑 SL/TP 미표시, 펀딩 연환산 2배 오류, 화면 전환 스크롤·버전 안내 문구 수정",
+  "version": "1.1.2"
 }

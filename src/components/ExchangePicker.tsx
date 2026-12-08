@@ -26,7 +26,8 @@ function ExchangeOption({ exchange, current, onPick, markCurrent }: OptionProps)
       </span>
       <span className="exchange-option-copy">
         <b>
-          {meta.name} <em>({meta.koName})</em>
+          {meta.name}{' '}
+          {meta.koName && meta.koName !== meta.name && <em>({meta.koName})</em>}
         </b>
         <span>{meta.desc}</span>
         {/* 지원 범위 배지 */}

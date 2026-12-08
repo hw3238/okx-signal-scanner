@@ -86,7 +86,6 @@ export function MarketTab({ state, exchange, onRescan, onOpenNews }: Props) {
       .filter((t) => assetOf.size === 0 || assetOf.has(t.symbol))
       .map((t) => {
         const asset = assetOf.get(t.symbol) ?? 'crypto';
-        const interval = funding.get(t.symbol)?.interval ?? 8;
         const rate = Number.isFinite(t.fundingRate) ? t.fundingRate : 0;
         const oiUsd = (t.openInterestBase ?? 0) * t.last;
         return {
@@ -95,7 +94,12 @@ export function MarketTab({ state, exchange, onRescan, onOpenNews }: Props) {
           decimals: decimalsOf.get(t.symbol),
           label: t.symbol.replace(/USDT$/, '').replace(/STOCK$/, ''),
           oiUsd,
-          annual: rate * (24 / interval) * 365,
+          /**
+           * 연환산(%) — `rate` 는 이미 8시간 환산값(`enrichFunding`)이다. 하루 3회(8시간) 정산 기준으로
+           * 곱해야 한다. 예전에는 `24 / interval` 을 곱해 4시간 주기 종목이 2배로 부풀었다
+           * (BTW 8h -0.16% → 연 -354.8% ❌ / 정상 -177.4%).
+           */
+          annual: rate * 3 * 365,
           oiChange: oiChangePct(oiUsd, baseline?.oi[t.symbol]),
         };
       })

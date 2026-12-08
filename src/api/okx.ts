@@ -194,6 +194,14 @@ async function loadInstruments(): Promise<InstrumentsCache> {
     if (!instId.endsWith('-USDT-SWAP')) continue;
     if (String(row.state ?? 'live') !== 'live') continue;
     const base = instId.split('-')[0];
+    /**
+     * OKX `instCategory` — 1 = 코인, 3 = 토큰화 주식·지수, 4 = 원자재(금·은·유가스).
+     *  · 이름 목록(OKX_EQUITY_BASES)만 보면 AAPL·TSLA 처럼 목록에 없는 종목이 계속 늘어나
+     *    코인 화면(히트맵·고래 테이프·시그널)에 주식이 섞인다. 거래소가 주는 분류를 1순위로 쓴다.
+     *  · 이 필드가 없는 옛 응답이면 아래 이름 기반 필터가 그대로 막아 준다.
+     */
+    const instCategory = String(row.instCategory ?? '').trim();
+    if (instCategory && instCategory !== '1') continue;
     // 토큰화 주식·지수·원자재 상품은 코인 스캐너 대상이 아니다(계약·티커·OI·펀딩 전부에서 제외).
     if (isOkxEquity(base)) continue;
     if (isFxSymbol(`${base}USDT`) || isStockSymbol(`${base}USDT`)) continue;
