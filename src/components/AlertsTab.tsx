@@ -42,7 +42,7 @@ import type { useAlertCenter } from '../lib/alertBridge';
 import { nativeAlertStatus, sendTestPhoneAlert } from '../lib/alertBridge';
 import { AppShellAlertTest, isNativeApp, openExternalUrl } from '../lib/native';
 import { requestNotificationPermission } from '../lib/notify';
-import { APK_DOWNLOAD_URL } from '../lib/update';
+import { ALERT_MIN_APK, APK_DOWNLOAD_URL } from '../lib/update';
 import { isFxSymbol, isStockSymbol, MAJOR_COINS, PRIORITY_COINS } from '../engine/universe';
 import { fmtPct, fmtPrice } from '../lib/format';
 
@@ -269,7 +269,7 @@ export function AlertsTab({ exchange, state, center }: Props) {
         )}
         {native && service?.supported === false && (
           <div className="alerts-hint warn">
-            설치된 앱이 백그라운드 알림을 지원하지 않습니다 — v1.5.8 APK로 업데이트하면 켜집니다.
+            설치된 앱이 백그라운드 알림을 지원하지 않습니다 — v{ALERT_MIN_APK} 이상 APK로 업데이트하면 켜집니다.
             <button type="button" className="ghost-btn" onClick={() => void openExternalUrl(APK_DOWNLOAD_URL)}>
               APK 받기
             </button>
