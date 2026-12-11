@@ -54,6 +54,8 @@ public final class AutoTradeStore {
     private static final String K_PARTIAL = "partial_tp_done";
     /** 50% 분할 조기 손절을 마친 포지션 키 — 여유형은 포지션당 1회만(v1.6.7) */
     private static final String K_PARTIAL_SL = "partial_sl_done";
+    /** 반익절은 끝났지만 본절 SL 이동이 실패해 재시도가 필요한 포지션 키 — v1.1.3 */
+    private static final String K_BREAKEVEN = "breakeven_pending";
 
     private static final int LOG_LIMIT = 40;
     private static final int TRADED_LIMIT = 200;
@@ -454,6 +456,43 @@ public final class AutoTradeStore {
     }
 
     /**
+     * 반익절 뒤 본절 SL 이동을 아직 마치지 못한 포지션 키 — v1.1.3.
+     *  · 반익절을 마친 직후에 표시하고, 본절 SL 이 걸린 것이 확인되면 지운다.
+     *  · 남아 있는 동안에는 포지션이 살아 있는 한 매 주기 다시 시도한다(일시적 API 오류로 SL 이
+     *    옛 손절폭에 머무는 것을 막는다).
+     */
+    public static boolean isBreakevenPending(Context context, String posKey) {
+        if (posKey == null || posKey.isEmpty()) return false;
+        JSONArray arr = array(prefs(context).getString(K_BREAKEVEN, ""));
+        for (int i = 0; i < arr.length(); i++) {
+            if (posKey.equals(arr.optString(i))) return true;
+        }
+        return false;
+    }
+
+    public static void markBreakevenPending(Context context, String posKey) {
+        if (posKey == null || posKey.isEmpty() || isBreakevenPending(context, posKey)) return;
+        JSONArray arr = array(prefs(context).getString(K_BREAKEVEN, ""));
+        JSONArray next = new JSONArray();
+        next.put(posKey);
+        for (int i = 0; i < arr.length() && next.length() < PARTIAL_LIMIT; i++) next.put(arr.opt(i));
+        prefs(context).edit().putString(K_BREAKEVEN, next.toString()).apply();
+    }
+
+    public static void clearBreakevenPending(Context context, String posKey) {
+        if (posKey == null || posKey.isEmpty()) return;
+        JSONArray arr = array(prefs(context).getString(K_BREAKEVEN, ""));
+        JSONArray next = new JSONArray();
+        boolean removed = false;
+        for (int i = 0; i < arr.length(); i++) {
+            String key = arr.optString(i);
+            if (posKey.equals(key)) removed = true;
+            else next.put(key);
+        }
+        if (removed) prefs(context).edit().putString(K_BREAKEVEN, next.toString()).apply();
+    }
+
+    /**
      * 지금 살아 있는 포지션 키만 남긴다 — 청산된 포지션의 목표 기록·반익절 완료 표시를 정리한다.
      *  · 같은 종목에 다시 진입하면 새 포지션이므로 반익절을 처음부터 다시 할 수 있어야 한다.
      */
@@ -485,12 +524,20 @@ public final class AutoTradeStore {
                 if (alive != null && alive.contains(key)) nextSl.put(key);
                 else changed = true;
             }
+            JSONArray beArr = array(prefs(context).getString(K_BREAKEVEN, ""));
+            JSONArray nextBe = new JSONArray();
+            for (int i = 0; i < beArr.length(); i++) {
+                String key = beArr.optString(i);
+                if (alive != null && alive.contains(key)) nextBe.put(key);
+                else changed = true;
+            }
             if (!changed) return;
             prefs(context)
                 .edit()
                 .putString(K_TARGETS, nextBox.toString())
                 .putString(K_PARTIAL, nextArr.toString())
                 .putString(K_PARTIAL_SL, nextSl.toString())
+                .putString(K_BREAKEVEN, nextBe.toString())
                 .apply();
         } catch (Exception ignored) {
             /* 정리는 다음 주기에 다시 시도한다 */

@@ -662,10 +662,8 @@ public class AutoTradeService extends Service {
             String key = symbol + "|" + holdSide;
             alive.add(key);
 
-            if (!enabled) continue;
             // 방금 조기 청산한 포지션은 건드리지 않는다.
             if (skip != null && skip.contains(key)) continue;
-            if (AutoTradeStore.isPartialTpDone(this, key)) continue;
 
             boolean longSide = !"short".equals(holdSide);
             // 거래소 포지션의 TP/SL 이 1순위, 비어 있으면 진입 때 저장한 기록을 쓴다.
@@ -678,6 +676,17 @@ public class AutoTradeService extends Service {
                 if (!(stop > 0)) stop = saved.optDouble("stop", 0);
                 if (!(target > 0)) target = saved.optDouble("target", 0);
             }
+            /* 🛡 v1.1.3 — 반익절은 끝났는데 본절 SL 이동만 실패한 포지션은 포지션이 살아 있는 동안 재시도한다.
+               예전에는 markPartialTpDone 때문에 다음 주기에 아무것도 하지 않아, 남은 절반이 옛 손절폭까지
+               손실을 안고 가는 상태로 영원히 남았다. 재시도는 반익절 설정(partialTp)을 끈 뒤에도 위험을 줄이는
+               쪽이라 enabled 검사보다 먼저 둔다. */
+            if (AutoTradeStore.isPartialTpDone(this, key)) {
+                if (AutoTradeStore.isBreakevenPending(this, key) && entry > 0) {
+                    applyBreakeven(keys, key, symbol, holdSide, entry, target, posMode, true);
+                }
+                continue;
+            }
+            if (!enabled) continue;
             double mark = p.optDouble("markPrice", 0);
             double price = mark > 0 ? mark : OkxApi.lastPriceCached(symbol);
             double total = p.optDouble("total", 0);
@@ -704,20 +713,12 @@ public class AutoTradeService extends Service {
             try {
                 OkxApi.closePosition(keys, symbol, holdSide, plan.qty, posMode, null, oid);
                 AutoTradeStore.markPartialTpDone(this, key);
-                // 🛡 v1.6.4 — 반익절로 절반을 덜어냈으니 남은 수량의 거래소 SL 을 본절가로 옮긴다.
+                // 🛡 v1.1.3 — 반익절로 절반을 덜어냈으니 남은 수량의 거래소 SL 을 본절가로 옮긴다.
+                //   · 중간에 앱·서비스가 죽어도 이어서 하도록 **시도 전에** 대기 플래그를 남긴다.
                 //   · 성공하면 저장된 손절가도 본절로 바꿔 이후 조기 청산 판단이 옛 손절가를 쓰지 않게 한다.
-                //   · 실패해도 반익절 상태는 유지하고 이유만 로그에 남긴다(기존 손절선이 그대로 살아 있다).
-                OkxApi.BreakevenResult be = OkxApi.moveStopToBreakeven(keys, symbol, holdSide, entry, posMode);
-                if (be.ok) {
-                    double beStop = OkxApi.num(be.trigger);
-                    if (!"already".equals(be.via)) {
-                        AutoTradeStore.savePositionTarget(this, key, entry, target, beStop > 0 ? beStop : entry);
-                    }
-                    AutoTradeStore.addLog(this, "partial", BreakevenRule.logText(be.trigger));
-                } else {
-                    AutoTradeStore.addLog(this, "error", base
-                            + " 본절 스탑로스 재설정 실패 — " + be.message + " · 반익절은 완료(기존 손절가 유지)");
-                }
+                //   · 실패해도 반익절 상태는 유지하고, 포지션이 살아 있는 동안 다음 주기에 다시 시도한다.
+                AutoTradeStore.markBreakevenPending(this, key);
+                applyBreakeven(keys, key, symbol, holdSide, entry, target, posMode, false);
                 Double peak = peakR.get(key);
                 String text = String.format(Locale.US,
                         "💰 반익절 50%% %s %s %s %s @ %s — %s · 최대 +%.2fR",
@@ -737,6 +738,40 @@ public class AutoTradeService extends Service {
 
         // 살아 있는 포지션 것만 남긴다 — 청산된 포지션의 기록을 같은 종목 재진입이 물려받지 않게.
         AutoTradeStore.retainPositions(this, alive);
+    }
+
+    /**
+     * 반익절 뒤 본절 SL 이동 — 성공/실패에 따라 재시도 플래그를 정리한다(v1.1.3).
+     *  · 성공: 대기 플래그를 지우고 저장된 손절가를 본절로 바꾼다(조기 청산 판단이 옛 손절가를 쓰지 않게).
+     *  · 이미 본절 이상(`already`): 옮길 것이 없으니 플래그만 지운다.
+     *  · 실패: 플래그를 남기고, 포지션이 살아 있는 동안 다음 주기에 다시 시도한다. 같은 사유는 한 번만 로그.
+     */
+    private void applyBreakeven(OkxApi.Keys keys, String key, String symbol, String holdSide,
+                                double entry, double target, String posMode, boolean retry) {
+        String base = symbol.replace("USDT", "");
+        boolean longSide = !"short".equalsIgnoreCase(holdSide == null ? "" : holdSide);
+        OkxApi.BreakevenResult be = OkxApi.moveStopToBreakeven(keys, symbol, holdSide, entry, posMode);
+        String shownTrigger = be.trigger.isEmpty() ? "진입가" : be.trigger;
+        if (be.ok) {
+            AutoTradeStore.clearBreakevenPending(this, key);
+            if ("already".equals(be.via)) {
+                logPartialOnce(key + "|be-already", base + " 본절 스탑로스 이미 설정됨("
+                        + shownTrigger + ") — 그대로 둡니다");
+                return;
+            }
+            double beStop = OkxApi.num(be.trigger);
+            AutoTradeStore.savePositionTarget(this, key, entry, target, beStop > 0 ? beStop : entry);
+            AutoTradeStore.addLog(this, "partial", BreakevenRule.logText(be.trigger));
+            if (retry) {
+                notifySignal("🛡 본절 스탑로스 재설정 완료", String.format(Locale.US,
+                        "%s %s — 재시도 끝에 거래소 손절을 본절 @ %s 로 옮겼습니다.",
+                        base, longSide ? "롱" : "숏", shownTrigger));
+            }
+        } else {
+            AutoTradeStore.markBreakevenPending(this, key);
+            logPartialOnce(key + "|be", base + " 본절 스탑로스 재설정 실패 — " + be.message
+                    + " · 반익절은 완료, 다음 주기에 다시 시도합니다(기존 손절가 유지)");
+        }
     }
 
     /** 반익절 보류 사유 — 포지션·문구당 한 번만 로그에 남긴다 */

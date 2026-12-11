@@ -1,6 +1,6 @@
 /** 앱 버전과 업데이트 확인 (GitHub Releases 연동) */
 
-export const APP_VERSION = '1.1.2';
+export const APP_VERSION = '1.1.3';
 /**
  * 핸드폰 알림(네이티브)이 실제로 동작하는 최소 APK 버전.
  *  · COTA OKX 는 1.0.0 첫 배포부터 `notifySignal`·`alertsSync` 브리지를 갖고 있다.

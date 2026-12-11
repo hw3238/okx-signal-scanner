@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.1.2 (versionCode 4) |
+| 버전 | 1.1.3 (versionCode 5) |
 
 ## 핵심 기능
 
@@ -22,6 +22,25 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.1.3 — 반익절 뒤 본절 SL 미이동 수정
+
+반익절(50%)이 체결되면 남은 절반의 거래소 손절을 진입가(본절)로 옮기는데, 실제 계좌에서는 그 이동이
+**한 번도 실행되지 않았다.** 원인은 세 가지다.
+
+- **OCO 알고 주문을 못 읽었다** — 진입 주문이 `attachAlgoOrds` 로 TP+SL 을 함께 걸면 OKX 는 `ordType=oco`
+  알고 주문을 만든다. 대기 주문 조회가 `ordType=conditional` 만 봤기 때문에 SL/TP 가 아예 조회되지 않았고,
+  본절 SL 수정(amend-algos) 경로가 통째로 비었다. 이제 `conditional`·`oco` 를 모두 조회해 algoId 기준으로
+  합친다(관제탑 SL/TP 표시도 같이 살아난다).
+- **개별 주문 오류(sCode)를 안 봤다** — `amend-algos` 최상위 `code="0"` 만 검사해, `data[0].sCode` 가
+  실패여도 '수정 성공'으로 기록되고 새 SL 등록 폴백조차 타지 않았다. 이제 sCode 를 확인하고, 수정 요청에는
+  진입 주문과 같은 `newSlTriggerPxType: last` 를 싣는다.
+- **폴백 주문의 tdMode 고정** — 새 SL 등록(`order-algo`)이 항상 `isolated` 였다. 포지션의 실제 `mgnMode`
+  (isolated/cross)에 맞추고 `slTriggerPxType: last` 도 명시한다.
+- **실패 시 재시도** — 반익절 완료 표시 때문에 실패가 그대로 방치되던 것을, 포지션이 살아 있는 동안 매 주기
+  재시도하도록 고쳤다(이미 본절 이상이면 즉시 종료). 재시도 성공·최종 실패는 로그·알림으로 남긴다.
+
+검증: `npm run check:native` 에 TP/SL 알고 주문 정규화 테스트(`TpslAlgoRuleTest`, 28항목) 추가.
 
 ### v1.1.2 — 전수 점검 패치 (오류 수정)
 

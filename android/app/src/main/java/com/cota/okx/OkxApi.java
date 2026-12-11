@@ -589,40 +589,53 @@ public final class OkxApi {
     /**
      * 대기 중인 조건부 알고 주문(TP/SL) — COTA 표기로 정규화한다.
      *  · orderId = algoId, planType = pos_loss(손절)/pos_profit(익절), triggerPrice = 트리거
+     *
+     *  ★ v1.1.3 — 진입 주문이 `attachAlgoOrds` 로 TP+SL 을 함께 걸면 OKX 는 `ordType=oco` 알고 주문을
+     *    만든다. 예전에는 `ordType=conditional` 만 조회해서 OCO 주문이 **아예 보이지 않았고**, 그 결과
+     *    관제탑 SL/TP 표시도 비었으며 `findStopLossPlan()` 이 null 을 돌려줘 반익절 뒤 본절 SL 수정
+     *    (amend-algos) 경로가 통째로 타지 못했다. 두 ordType 을 모두 조회해 algoId 기준으로 중복만
+     *    제거하고 합친다. 한쪽 조회가 실패해도 다른 쪽 결과는 살리고, **둘 다** 실패하면 예외를 올린다.
      */
     public static JSONArray pendingTpslOrders(Keys keys, String symbol) throws Exception {
-        StringBuilder path = new StringBuilder("/api/v5/trade/orders-algo-pending?ordType=conditional");
-        if (symbol != null && !symbol.isEmpty()) path.append("&instId=").append(instId(symbol));
-        JSONArray data = request(keys, "GET", path.toString(), null);
+        String target = symbol == null || symbol.isEmpty() ? "" : instId(symbol);
         JSONArray out = new JSONArray();
-        for (int i = 0; i < data.length(); i++) {
-            JSONObject a = data.optJSONObject(i);
-            if (a == null) continue;
-            JSONObject row = new JSONObject();
-            row.put("orderId", a.optString("algoId", ""));
-            row.put("algoId", a.optString("algoId", ""));
-            row.put("instId", a.optString("instId", ""));
-            row.put("symbol", symbolOf(a.optString("instId", "")));
-            row.put("posSide", a.optString("posSide", "net"));
-            row.put("size", a.optString("sz", ""));
-            row.put("state", a.optString("state", ""));
-            String slPx = a.optString("slTriggerPx", "");
-            String tpPx = a.optString("tpTriggerPx", "");
-            // ★ 정규화한 행에도 원문 트리거를 남긴다 — positions() 가 이 값으로 SL/TP 를 채운다.
-            row.put("slTriggerPx", slPx);
-            row.put("tpTriggerPx", tpPx);
-            if (!slPx.isEmpty() && num(slPx) > 0) {
-                row.put("planType", "pos_loss");
-                row.put("triggerPrice", slPx);
-                out.put(row);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Exception failure = null;
+        for (String ordType : TpslAlgoRule.PENDING_ORD_TYPES) {
+            JSONArray data;
+            try {
+                data = request(keys, "GET", TpslAlgoRule.pendingPath(target, ordType), null);
+            } catch (Exception e) {
+                failure = e;
+                continue;
             }
-            if (!tpPx.isEmpty() && num(tpPx) > 0) {
-                JSONObject tp = new JSONObject(row.toString());
-                tp.put("planType", "pos_profit");
-                tp.put("triggerPrice", tpPx);
-                out.put(tp);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject a = data.optJSONObject(i);
+                if (a == null) continue;
+                if (!TpslAlgoRule.markSeen(a.optString("algoId", ""), seen)) continue;
+                String slPx = a.optString("slTriggerPx", "");
+                String tpPx = a.optString("tpTriggerPx", "");
+                java.util.List<String> types = TpslAlgoRule.planTypes(slPx, tpPx);
+                for (String planType : types) {
+                    JSONObject row = new JSONObject();
+                    row.put("orderId", a.optString("algoId", ""));
+                    row.put("algoId", a.optString("algoId", ""));
+                    row.put("instId", a.optString("instId", ""));
+                    row.put("symbol", symbolOf(a.optString("instId", "")));
+                    row.put("posSide", a.optString("posSide", "net"));
+                    row.put("size", a.optString("sz", ""));
+                    row.put("state", a.optString("state", ""));
+                    row.put("ordType", a.optString("ordType", ordType));
+                    // ★ 정규화한 행에도 원문 트리거를 남긴다 — positions() 가 이 값으로 SL/TP 를 채운다.
+                    row.put("slTriggerPx", slPx);
+                    row.put("tpTriggerPx", tpPx);
+                    row.put("planType", planType);
+                    row.put("triggerPrice", TpslAlgoRule.triggerOf(planType, slPx, tpPx));
+                    out.put(row);
+                }
             }
         }
+        if (out.length() == 0 && failure != null) throw failure;
         return out;
     }
 
@@ -661,6 +674,7 @@ public final class OkxApi {
         if (trigger.isEmpty()) return new BreakevenResult(false, "none", "", "", "본절가를 계산하지 못했습니다.");
 
         JSONObject existing = findStopLossPlan(keys, symbol, holdSide, hedge);
+        Exception amendError = null;
         if (existing != null) {
             double current = num(existing.optString("triggerPrice", "0"));
             String algoId = existing.optString("algoId", existing.optString("orderId", ""));
@@ -674,39 +688,59 @@ public final class OkxApi {
                     body.put("algoId", algoId);
                     body.put("newSlTriggerPx", trigger);
                     body.put("newSlOrdPx", "-1");
-                    request(keys, "POST", "/api/v5/trade/amend-algos", body);
+                    // ★ 진입 때 attachAlgoOrds 로 'last' 기준 트리거를 걸었다 — 수정도 같은 기준이어야 한다.
+                    body.put("newSlTriggerPxType", TpslAlgoRule.TRIGGER_PX_TYPE);
+                    JSONArray data = request(keys, "POST", "/api/v5/trade/amend-algos", body);
+                    JSONObject row = data.optJSONObject(0);
+                    String sCode = row == null ? "" : row.optString("sCode", "");
+                    /* ★ 최상위 code="0" 이어도 개별 주문은 data[0].sCode 로 실패할 수 있다.
+                       이걸 안 보면 수정이 안 됐는데도 '성공'으로 기록되고 폴백(order-algo)조차 타지 않는다. */
+                    if (!TpslAlgoRule.amendAccepted(sCode)) {
+                        throw new ApiException(sCode.isEmpty() ? "amend-empty" : sCode,
+                                row == null ? "알고 주문 수정 응답이 비어 있습니다." : row.optString("sMsg", ""));
+                    }
                     return new BreakevenResult(true, "modify", trigger, algoId, "");
-                } catch (Exception ignored) {
-                    /* 수정 미지원 — 새 SL 등록 후 옛 주문 취소 */
+                } catch (Exception e) {
+                    amendError = e; /* 수정 미지원·거절 — 새 SL 등록 후 옛 주문 취소 */
                 }
             }
         }
 
         ContractLimits lim = contractLimits(symbol);
-        double contracts = positionContracts(keys, symbol, longSide);
+        // 포지션 수량과 증거금 모드(mgnMode)를 한 번에 읽는다 — 폴백 주문의 tdMode 를 실제 포지션에 맞춘다.
+        JSONObject positionRow = findPositionRow(keys, symbol, longSide);
+        double contracts = positionRow == null ? 0 : Math.abs(num(positionRow.optString("pos", "0")));
         if (lim == null || !(contracts > 0)) {
             return new BreakevenResult(false, "none", trigger, "", "포지션 수량을 확인하지 못했습니다.");
         }
         try {
             JSONObject body = new JSONObject();
             body.put("instId", instId(symbol));
-            body.put("tdMode", "isolated");
+            // ★ 격리 고정이 아니라 **포지션의 실제 mgnMode** — 교차 포지션에 isolated 로 걸면 OKX 가 거절한다.
+            body.put("tdMode", TpslAlgoRule.tdMode(positionRow.optString("mgnMode", "")));
             body.put("side", longSide ? "sell" : "buy");
-            body.put("ordType", "conditional");
+            body.put("ordType", TpslAlgoRule.ORD_TYPE_CONDITIONAL);
             body.put("sz", plain(contracts));
             body.put("slTriggerPx", trigger);
             body.put("slOrdPx", "-1");
+            body.put("slTriggerPxType", TpslAlgoRule.TRIGGER_PX_TYPE);
             body.put("reduceOnly", true);
             if (hedge) body.put("posSide", longSide ? "long" : "short");
             JSONArray data = request(keys, "POST", "/api/v5/trade/order-algo", body);
             JSONObject row = data.optJSONObject(0);
-            String sCode = row == null ? "0" : row.optString("sCode", "0");
-            if (!"0".equals(sCode)) throw new ApiException(sCode, row == null ? "" : row.optString("sMsg", ""));
-            String newId = row == null ? "" : row.optString("algoId", "");
+            String sCode = row == null ? "" : row.optString("sCode", "");
+            if (!TpslAlgoRule.amendAccepted(sCode)) {
+                throw new ApiException(sCode.isEmpty() ? "order-algo-empty" : sCode,
+                        row == null ? "알고 주문 응답이 비어 있습니다." : row.optString("sMsg", ""));
+            }
+            String newId = row.optString("algoId", "");
             if (existing != null) cancelAlgo(keys, symbol, existing.optString("algoId", existing.optString("orderId", "")));
             return new BreakevenResult(true, "place", trigger, newId, "");
         } catch (Exception e) {
             String reason = e instanceof ApiException ? ((ApiException) e).friendly() : String.valueOf(e.getMessage());
+            if (amendError instanceof ApiException) {
+                reason = "수정 거절(" + ((ApiException) amendError).code + ") → 새 SL 등록도 실패 — " + reason;
+            }
             return new BreakevenResult(false, "none", trigger, "", reason);
         }
     }
@@ -727,19 +761,20 @@ public final class OkxApi {
         }
     }
 
-    private static double positionContracts(Keys keys, String symbol, boolean longSide) {
+    /** 이 포지션의 계정 응답 행(계약 수 `pos`·증거금 모드 `mgnMode`) — 없거나 실패하면 null */
+    private static JSONObject findPositionRow(Keys keys, String symbol, boolean longSide) {
         try {
             JSONArray data = request(keys, "GET", "/api/v5/account/positions?instType=SWAP&instId=" + instId(symbol), null);
             for (int i = 0; i < data.length(); i++) {
                 JSONObject p = data.optJSONObject(i);
                 if (p == null) continue;
                 double pos = num(p.optString("pos", "0"));
-                if (longSide ? pos > 0 : pos < 0) return Math.abs(pos);
+                if (longSide ? pos > 0 : pos < 0) return p;
             }
         } catch (Exception ignored) {
-            /* 조회 실패 */
+            /* 조회 실패 — 아래에서 '수량 미확인'으로 처리한다 */
         }
-        return 0;
+        return null;
     }
 
     /* ------------------------------------------------------------------ *

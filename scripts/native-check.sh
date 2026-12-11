@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 네이티브 순수 계산(진입 구간·반익절·수량 단위·조기 청산·본절 보호) 단위 검증 — v1.6.2
+# 네이티브 순수 계산(진입 구간·반익절·수량 단위·조기 청산·본절 보호·TP/SL 알고 주문 정규화) 단위 검증 — v1.1.3
 #   Android SDK 없이 JDK 만으로 컴파일·실행한다(javac/java).
 #   실행: npm run check:native
 set -euo pipefail
@@ -30,14 +30,17 @@ mkdir -p "$OUT"
   "$SRC/EarlyStopRule.java" \
   "$SRC/LightSignal.java" \
   "$SRC/BreakevenRule.java" \
+  "$SRC/TpslAlgoRule.java" \
   "$ROOT/scripts/native/PartialTpRuleTest.java" \
   "$ROOT/scripts/native/EntryZoneRuleTest.java" \
   "$ROOT/scripts/native/EarlyStopRuleTest.java" \
   "$ROOT/scripts/native/LightSignalTest.java" \
-  "$ROOT/scripts/native/BreakevenRuleTest.java"
+  "$ROOT/scripts/native/BreakevenRuleTest.java" \
+  "$ROOT/scripts/native/TpslAlgoRuleTest.java"
 
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.PartialTpRuleTest
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.EntryZoneRuleTest
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.EarlyStopRuleTest
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.LightSignalTest
 "$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.BreakevenRuleTest
+"$JAVA_BIN/java" -Dfile.encoding=UTF-8 -cp "$OUT" com.cota.okx.TpslAlgoRuleTest

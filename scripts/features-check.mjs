@@ -436,6 +436,9 @@ const run = async () => {
   }
 
   /* ---------- 13) 데스크톱 ---------- */
+  // 모바일 페이지를 먼저 닫는다 — 두 컨텍스트가 동시에 OKX 를 폴링하면 스캔이 끝나지 않아
+  // 데스크톱 단계가 시간 초과로 멈춘다(모바일 시나리오는 이미 끝났으니 닫아도 검증에 영향 없다).
+  await page.close();
   const desktop = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     deviceScaleFactor: 1,
@@ -461,6 +464,9 @@ const run = async () => {
       const b = document.querySelector('.scanner-tab .rescan');
       return !!b && !b.classList.contains('busy');
     },
+    undefined,
+    // 데스크톱은 모바일 시나리오 뒤에 두 번째 컨텍스트로 스캔을 한 번 더 돌린다 —
+    // 같은 30초 기본값으로는 여유가 없어 옵션을 **세 번째 인자**로 넘긴다(예전엔 arg 로 넘겨 무시됐다).
     { timeout: 180000 },
   );
   // 진행중 코인 시그널이 없는 시간대에도 카드 검증이 되도록 '종료 포함 → 자산 전체'로 넓힌다.
@@ -500,7 +506,10 @@ const run = async () => {
   await mobile.close();
   await browser.close();
 
-  const realErrors = consoleErrors.filter((e) => !/429|Failed to load resource/.test(e));
+  // rubik(롱숏 비율) 통계는 OKX 가 CORS 헤더를 주지 않는다 — 앱은 이를 감지해 한 번만 시도하고
+  // 이후 호출을 건너뛴다(src/api/okx.ts 의 rubikBlocked). 설계된 탐침이므로 콘솔 오류 0건 판정에서 뺀다.
+  const rubikCors = (e) => /blocked by CORS policy/.test(e) && /okx\.com\/api\/v5\/rubik\//.test(e);
+  const realErrors = consoleErrors.filter((e) => !/429|Failed to load resource/.test(e) && !rubikCors(e));
   check('콘솔/페이지 에러 0건 (네트워크 429 제외)', realErrors.length === 0 && pageErrors.length === 0, JSON.stringify({ consoleErrors: realErrors, pageErrors }));
 
   const report = {
