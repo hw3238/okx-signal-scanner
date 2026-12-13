@@ -680,7 +680,8 @@ export function orderSideFor(side: Side, action: 'open' | 'close', posMode: PosM
 export interface PlaceOrderParams {
   symbol: string;
   productType: 'USDT-FUTURES';
-  marginMode: 'isolated';
+  /** 진입 증거금 모드 — v1.1.4 기본은 교차(cross). 격리는 명시할 때만 */
+  marginMode: 'cross' | 'isolated';
   marginCoin: 'USDT';
   size: string;
   side: 'buy' | 'sell';
@@ -789,6 +790,8 @@ export function buildOrderParams(input: {
   priceEndStep?: number | null;
   /** 계약 수량 배수(거래소 sizeMultiplier) */
   sizeMultiplier?: number | null;
+  /** 증거금 모드 — 없으면 교차(cross, v1.1.4 기본) */
+  marginMode?: 'cross' | 'isolated';
 }): PlaceOrderParams {
   const { signal, plan, posMode } = input;
   const orderType = input.orderType ?? 'market';
@@ -798,7 +801,7 @@ export function buildOrderParams(input: {
   const params: PlaceOrderParams = {
     symbol: signal.symbol,
     productType: 'USDT-FUTURES',
-    marginMode: 'isolated',
+    marginMode: input.marginMode === 'isolated' ? 'isolated' : 'cross',
     marginCoin: 'USDT',
     size: qtyToStep(plan.qty, plan.qtyDecimals ?? 8, input.sizeMultiplier),
     side: dir.side,

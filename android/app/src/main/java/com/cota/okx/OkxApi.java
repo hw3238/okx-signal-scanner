@@ -402,19 +402,32 @@ public final class OkxApi {
 
     /**
      * 레버리지 설정 — 실패해도 주문을 막지 않는다(이미 같은 배율이면 OKX 가 51010 을 준다).
-     *  · 격리(isolated) 모드. 헤지 계좌는 posSide 까지 지정해야 한다.
+     *  · v1.1.4 부터 **교차(cross)** 모드가 기본이다. OKX v5 규격에서 `mgnMode=cross` 는 방향별 레버리지를
+     *    받지 않으므로 `posSide` 를 붙이지 않는다(붙이면 51000 Parameter posSide error 로 거절되는 계정이 있다).
+     *  · 다만 헤지(롱숏) 계좌에서 방향을 요구하는 응답(posSide)이 오면, 그때만 방향을 붙여 한 번 더 시도한다.
      */
     public static void setLeverage(Keys keys, String symbol, String leverage, String holdSide) {
         try {
-            JSONObject body = new JSONObject();
-            body.put("instId", instId(symbol));
-            body.put("lever", leverage);
-            body.put("mgnMode", "isolated");
-            if (holdSide != null && !holdSide.isEmpty()) body.put("posSide", holdSide);
-            request(keys, "POST", "/api/v5/account/set-leverage", body);
-        } catch (Exception ignored) {
-            /* 이미 설정된 배율(51010) 등 — 주문 자체에 영향이 없으므로 조용히 넘어간다 */
+            request(keys, "POST", "/api/v5/account/set-leverage", leverageBody(symbol, leverage, null));
+        } catch (Exception e) {
+            String code = e instanceof ApiException ? ((ApiException) e).code : "";
+            if (!MarginMode.posSideRequired(code, e.getMessage())) return;
+            try {
+                request(keys, "POST", "/api/v5/account/set-leverage", leverageBody(symbol, leverage, holdSide));
+            } catch (Exception ignored) {
+                /* 이미 설정된 배율(51010)·방향 미지원 등 — 주문 자체에 영향이 없으므로 조용히 넘어간다 */
+            }
         }
+    }
+
+    /** set-leverage body — 교차에서는 posSide 없음, 격리·헤지에서만 방향을 붙인다 */
+    private static JSONObject leverageBody(String symbol, String leverage, String holdSide) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("instId", instId(symbol));
+        body.put("lever", leverage);
+        body.put("mgnMode", MarginMode.DEFAULT);
+        if (MarginMode.needsPosSide(MarginMode.DEFAULT, holdSide)) body.put("posSide", holdSide);
+        return body;
     }
 
     /* ------------------------------------------------------------------ *
@@ -452,7 +465,8 @@ public final class OkxApi {
 
         JSONObject body = new JSONObject();
         body.put("instId", instId(symbol));
-        body.put("tdMode", "isolated");
+        // v1.1.4 — 진입 기본은 교차(cross). 화면·자동매매가 다른 모드를 명시하면 그 값을 따른다.
+        body.put("tdMode", MarginMode.of(params.optString("marginMode", "")));
         body.put("side", buy ? "buy" : "sell");
         body.put("ordType", "limit".equals(orderType) ? "limit" : "market");
         body.put("sz", sz);
@@ -525,6 +539,8 @@ public final class OkxApi {
 
     /**
      * 시장가 청산. size 는 **코인 수량**. 헤지 계좌는 posSide, 단방향은 reduceOnly 로 닫는다.
+     *  · v1.1.4 — `tdMode` 는 청산 대상 포지션의 실제 `mgnMode` 를 따른다(교차 기본).
+     *    예전에는 isolated 로 고정돼 교차 포지션의 반익절·청산이 51000 으로 거절될 수 있었다.
      */
     public static JSONObject closePosition(
             Keys keys,
@@ -545,7 +561,7 @@ public final class OkxApi {
         boolean longSide = !"short".equalsIgnoreCase(holdSide == null ? "" : holdSide);
         JSONObject body = new JSONObject();
         body.put("instId", instId(symbol));
-        body.put("tdMode", "isolated");
+        body.put("tdMode", closeTdMode(keys, symbol, longSide, marginMode));
         body.put("side", longSide ? "sell" : "buy");
         body.put("ordType", "market");
         body.put("sz", sz);
@@ -759,6 +775,21 @@ public final class OkxApi {
         } catch (Exception ignored) {
             /* 새 SL 이 더 가까워 먼저 걸린다 — 위험은 제한적 */
         }
+    }
+
+    /**
+     * 청산·부분익절 주문의 `tdMode` — ① 화면이 명시한 값 ② 대상 포지션의 실제 `mgnMode` ③ 교차(기본).
+     *  · ②가 필요한 이유: v1.1.3 까지 열린 격리 포지션이 남아 있으면 cross 로 보낼 때 OKX 가 거절한다.
+     *  · 포지션 조회가 실패하면 신규 진입과 같은 교차로 보낸다(조회는 추가 GET 한 번 — 청산은 드물다).
+     */
+    private static String closeTdMode(Keys keys, String symbol, boolean longSide, String requested) {
+        if (!MarginMode.isBlank(requested)) return MarginMode.of(requested);
+        JSONObject row = findPositionRow(keys, symbol, longSide);
+        if (row != null) {
+            String actual = row.optString("mgnMode", "");
+            if (!MarginMode.isBlank(actual)) return MarginMode.of(actual);
+        }
+        return MarginMode.DEFAULT;
     }
 
     /** 이 포지션의 계정 응답 행(계약 수 `pos`·증거금 모드 `mgnMode`) — 없거나 실패하면 null */

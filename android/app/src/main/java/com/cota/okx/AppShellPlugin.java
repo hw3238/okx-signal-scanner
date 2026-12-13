@@ -964,7 +964,7 @@ public class AppShellPlugin extends Plugin {
                 body.put("symbol", symbol);
                 body.put("productType", OkxApi.PRODUCT);
                 body.put("marginMode", marginMode == null || marginMode.isEmpty()
-                    ? "isolated" : marginMode);
+                    ? MarginMode.DEFAULT : MarginMode.of(marginMode));
                 body.put("marginCoin", call.getString("marginCoin", OkxApi.MARGIN_COIN));
                 body.put("size", size);
                 body.put("side", requestedSide);

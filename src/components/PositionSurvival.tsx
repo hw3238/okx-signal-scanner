@@ -278,8 +278,9 @@ export function PositionSurvival({ state, account }: { state: ScanState; account
       </section>
 
       <div className="feed-note">
-        청산가는 격리 마진·유지증거금률 {`${(mmr * 100).toFixed(1)}%`} 가정으로 계산한 예상치입니다. 실제 청산은 거래소
-        티어·펀딩 정산에 따라 달라질 수 있습니다.
+        청산가는 유지증거금률 {`${(mmr * 100).toFixed(1)}%`} · 진입 증거금만 반영한 예상치입니다. COTA 주문은 교차(cross)
+        모드라 계좌 전체 잔고가 증거금이 되므로 실제 청산가는 더 멀 수도 가까울 수도 있습니다. 거래소 티어·펀딩
+        정산에 따라 달라집니다.
       </div>
 
       {cardOpen && score && metrics && (

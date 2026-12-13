@@ -893,7 +893,7 @@ public class AutoTradeService extends Service {
         JSONObject body = new JSONObject();
         body.put("symbol", symbol);
         body.put("productType", OkxApi.PRODUCT);
-        body.put("marginMode", "isolated");
+        body.put("marginMode", MarginMode.DEFAULT); // v1.1.4 — 진입 기본은 교차(cross)
         body.put("marginCoin", OkxApi.MARGIN_COIN);
         body.put("size", sizeText(sizeForBalance(plan, equity, available, config, leverageValue)));
         body.put("posMode", hedge ? "hedge_mode" : "one_way_mode");

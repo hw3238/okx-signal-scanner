@@ -339,7 +339,12 @@ check('시장가 주문: side=buy · tradeSide 없음', market.side === 'buy' &&
 check('주문에 TP/SL 동시 설정', market.presetStopSurplusPrice === '115' && market.presetStopLossPrice === '95');
 check('주문 수량 문자열', market.size === '3', market.size);
 check('clientOid 는 36자 이내 영숫자', /^[A-Za-z0-9]{1,36}$/.test(clientOidFor('BTCUSDT', T0)), clientOidFor('BTCUSDT', T0));
+// v1.1.4 — 진입 증거금 모드 기본은 교차(cross). 명시한 격리만 유지한다.
+check('진입 증거금 모드 기본 = cross', market.marginMode === 'cross', market.marginMode);
+const isoOrder = buildOrderParams({ signal: sig(), plan, posMode: 'one_way_mode', marginMode: 'isolated' });
+check('명시한 isolated 는 그대로 유지', isoOrder.marginMode === 'isolated', isoOrder.marginMode);
 const hedgeOrder = buildOrderParams({ signal: sig({ side: 'short', entry: 100, stop: 105, target: 90 }), plan, posMode: 'hedge_mode' });
+check('hedge 주문에도 증거금 모드 cross 를 싣는다', hedgeOrder.marginMode === 'cross', hedgeOrder.marginMode);
 check('hedge 주문에는 tradeSide=open', hedgeOrder.side === 'sell' && hedgeOrder.tradeSide === 'open');
 const limitOrder = buildOrderParams({ signal: sig({ decimals: 1 }), plan, posMode: 'one_way_mode', orderType: 'limit', limitPrice: 100 });
 check('지정가 주문에는 price 포함', limitOrder.orderType === 'limit' && limitOrder.price === '100');

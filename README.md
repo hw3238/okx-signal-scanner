@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.1.3 (versionCode 5) |
+| 버전 | 1.1.4 (versionCode 6) |
 
 ## 핵심 기능
 
@@ -22,6 +22,21 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.1.4 — 진입 증거금 모드를 교차(cross)로 전환
+
+현우님 지시로 **첫 진입(자동매매·원클릭 주문)의 증거금 모드를 `isolated`(격리) → `cross`(교차)** 로 바꿨다.
+
+- **진입** — 자동매매 `buildOrder`·원클릭 주문(`okxPlaceOrder`)·레버리지 설정(`set-leverage`)이 모두 `cross` 로 나간다.
+  OKX v5 규격상 교차 모드는 방향별 레버리지를 받지 않으므로 `posSide` 를 싣지 않는다(붙이면 51000
+  Parameter posSide error). 헤지 계좌에서 posSide 를 요구하는 응답이 오면 그때만 방향을 붙여 한 번 더 시도한다.
+- **청산·부분익절·본절 SL** — `tdMode` 가 `isolated` 로 고정돼 있어 교차 포지션의 반익절·청산·SL 수정이 거절될 수
+  있었다. 이제 청산 주문은 ① 화면이 명시한 값 ② 대상 포지션의 실제 `mgnMode` ③ 교차 순으로 정하고,
+  본절 SL 폴백도 같은 규칙(`TpslAlgoRule.tdMode` — 모르면 교차)을 쓴다. v1.1.3 까지 열린 격리 포지션은 그대로 격리로 닫힌다.
+- **화면 문구** — 포지션 생존 성적표의 청산가 안내를 교차 모드 기준으로 고쳤다.
+
+검증: `check:native` 증거금 모드 테스트(`MarginModeTest`, 20항목) 추가 · `check:autotrade` 388/388 ·
+`check:okx` 133/133 · `npm run build`.
 
 ### v1.1.3 — 반익절 뒤 본절 SL 미이동 수정
 

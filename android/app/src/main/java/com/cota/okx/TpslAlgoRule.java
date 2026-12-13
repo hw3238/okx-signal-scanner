@@ -17,6 +17,7 @@ import java.util.Set;
  *  · 정규화: 원문 `slTriggerPx`/`tpTriggerPx` 를 COTA 표기 `pos_loss`/`pos_profit` 행으로 나눈다.
  *  · 수정(amend-algos): 최상위 `code="0"` 이어도 개별 주문은 `data[0].sCode` 로 실패할 수 있다.
  *  · 트리거 기준은 진입 주문과 같은 `last`(최근 체결가) — 다르면 옛 SL 이 체결가와 어긋난다.
+ *  · 폴백 `tdMode` — v1.1.4 부터 기본은 교차(cross), `mgnMode=isolated` 인 포지션만 격리({@link MarginMode}).
  */
 public final class TpslAlgoRule {
 
@@ -77,9 +78,13 @@ public final class TpslAlgoRule {
         return "0".equals(trim(sCode));
     }
 
-    /** 포지션의 mgnMode → tdMode. 모르면 격리(isolated, COTA 기본) */
+    /**
+     * 포지션의 mgnMode → tdMode. 모르면 **교차**(v1.1.4 COTA 기본).
+     *  · 이미 열린 격리 포지션만 isolated 를 유지한다(`mgnMode=isolated`).
+     *  · 빈 값·`net` 등 모르는 표기는 기본값 cross 로 본다.
+     */
     public static String tdMode(String mgnMode) {
-        return "cross".equalsIgnoreCase(trim(mgnMode)) ? "cross" : "isolated";
+        return MarginMode.of(mgnMode);
     }
 
     /**

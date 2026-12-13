@@ -14,7 +14,7 @@ import java.util.Set;
  *   1) 대기 알고 주문 조회 — conditional 과 oco 를 **둘 다** 본다(하나만 보면 OCO SL/TP 가 안 보인다)
  *   2) OCO 정규화 — slTriggerPx/tpTriggerPx → pos_loss·pos_profit 행
  *   3) amend-algos 개별 결과 — data[0].sCode 검사(빈 값은 실패로 본다 → 폴백)
- *   4) 폴백 tdMode — 포지션 mgnMode(cross/isolated)에 맞춘다
+ *   4) 폴백 tdMode — 포지션 mgnMode(isolated)만 격리, 모르면 교차(cross, v1.1.4 기본)
  *   5) algoId 중복 제거 — 두 조회에 같은 주문이 겹쳐도 한 번만
  *   6) 트리거 기준 — 진입 주문과 같은 `last`
  */
@@ -85,13 +85,13 @@ public final class TpslAlgoRuleTest {
         check("응답이 비면 실패로 본다", !TpslAlgoRule.amendAccepted("") && !TpslAlgoRule.amendAccepted(null), "");
         check("공백 섞인 성공 코드", TpslAlgoRule.amendAccepted(" 0 "), "");
 
-        /* 4) 폴백 tdMode */
+        /* 4) 폴백 tdMode — v1.1.4 기본은 교차(cross) */
         check("cross 포지션 → cross", "cross".equals(TpslAlgoRule.tdMode("cross")), "");
         check("CROSS 대소문자 무시", "cross".equals(TpslAlgoRule.tdMode(" CROSS ")), "");
         check("isolated → isolated", "isolated".equals(TpslAlgoRule.tdMode("isolated")), "");
-        check("모르면 isolated", "isolated".equals(TpslAlgoRule.tdMode(""))
-                && "isolated".equals(TpslAlgoRule.tdMode(null)), "");
-        check("net 같은 표기는 isolated", "isolated".equals(TpslAlgoRule.tdMode("net")), "");
+        check("모르면 cross(교차 기본)", "cross".equals(TpslAlgoRule.tdMode(""))
+                && "cross".equals(TpslAlgoRule.tdMode(null)), "");
+        check("net 같은 표기도 cross", "cross".equals(TpslAlgoRule.tdMode("net")), "");
 
         /* 5) algoId 중복 제거 */
         Set<String> seen = new HashSet<>();
