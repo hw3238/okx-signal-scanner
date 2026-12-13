@@ -9,6 +9,7 @@
  *  6) 고래 심리 점수 · 추정 롱 비중 경계
  *  7) 실 API — 계약·캔들(시간 오름차순·마감봉)·티커·펀딩·오더북·OI
  */
+import { readFileSync } from 'node:fs';
 import {
   estimateLongSharePct,
   fetchCandles,
@@ -573,6 +574,38 @@ check(
 check(
   '실 API: 6요건 근거 유한값',
   livePicks.every((p) => !p.reqs.some((r) => /NaN|undefined/.test(`${r.value}${r.detail}`))),
+);
+
+/* 8) 증거금 모드(v1.1.4) — 소스에 격리(isolated) 고정이 남아 있지 않은지 */
+const javaSrc = (name: string) => readFileSync(`android/app/src/main/java/com/cota/okx/${name}`, 'utf8');
+const okxApiSrc = javaSrc('OkxApi.java');
+check(
+  'OkxApi: 진입 tdMode 는 MarginMode 판정(기본 교차)',
+  /body\.put\("tdMode", MarginMode\.of\(params\.optString\("marginMode"/.test(okxApiSrc) &&
+    !/body\.put\("tdMode",\s*"isolated"\)/.test(okxApiSrc),
+);
+check(
+  'OkxApi: set-leverage 는 mgnMode=교차 · posSide 는 판정에 맡김',
+  /body\.put\("mgnMode", MarginMode\.DEFAULT\)/.test(okxApiSrc) &&
+    /MarginMode\.needsPosSide\(MarginMode\.DEFAULT, holdSide\)/.test(okxApiSrc) &&
+    !/body\.put\("mgnMode",\s*"isolated"\)/.test(okxApiSrc),
+);
+check(
+  'OkxApi: 청산·부분익절 tdMode 는 포지션 실제 mgnMode 를 따른다',
+  /body\.put\("tdMode", closeTdMode\(keys, symbol, longSide, marginMode\)\)/.test(okxApiSrc) &&
+    /private static String closeTdMode\(/.test(okxApiSrc),
+);
+const autoServiceSrc = javaSrc('AutoTradeService.java');
+check(
+  '자동매매 진입 marginMode = 교차 기본',
+  /body\.put\("marginMode", MarginMode\.DEFAULT\)/.test(autoServiceSrc) &&
+    !/body\.put\("marginMode",\s*"isolated"\)/.test(autoServiceSrc),
+);
+const shellSrc = javaSrc('AppShellPlugin.java');
+check(
+  '원클릭 주문 marginMode 기본 = 교차',
+  /\? MarginMode\.DEFAULT : MarginMode\.of\(marginMode\)/.test(shellSrc) &&
+    !/\? "isolated" : marginMode/.test(shellSrc),
 );
 
 console.log(`\nOKX 어댑터·인텔리전스 검증: ${pass}/${pass + fails.length} 통과`);
