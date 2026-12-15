@@ -42,7 +42,8 @@
     "theme-shots": "node scripts/theme-shots.mjs",
     "check:okx": "esbuild scripts/okx-check.ts --bundle --platform=node --format=esm --outfile=.tmp/okx-check.mjs --log-level=error && node .tmp/okx-check.mjs",
     "check:okx-browser": "esbuild scripts/okx-browser-check.ts --bundle --platform=node --format=esm --outfile=.tmp/okx-browser-check.mjs --log-level=error && node .tmp/okx-browser-check.mjs",
-    "okx-browser-e2e": "node scripts/okx-browser-e2e.mjs"
+    "okx-browser-e2e": "node scripts/okx-browser-e2e.mjs",
+    "live-browser-okx": "node scripts/live-browser-okx.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",
