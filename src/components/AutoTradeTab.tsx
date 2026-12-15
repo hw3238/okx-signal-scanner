@@ -27,7 +27,6 @@ import { EXCHANGES, type Exchange } from '../lib/exchange';
 import { APP_VERSION, APK_DOWNLOAD_URL, AUTOTRADE_MIN_APK } from '../lib/update';
 import { accountKindLabel } from '../lib/bitgetUta';
 import { openExternalUrl } from '../lib/native';
-
 interface Props {
   api: AutoTradeApi;
   signals: Signal[];
@@ -65,7 +64,8 @@ const SYMBOL_SCOPE_HINT = {
 
 /**
  * 🤖 OKX 자동매매 — 키 연결 · 안전장치 · 자동/수동 주문 · 로그.
- * 실제 주문은 앱(안드로이드) 네이티브가 넣고, 이 화면은 명령과 결과만 다룬다.
+ * 실제 주문은 앱(안드로이드)이면 네이티브 서비스가, 브라우저이면 이 탭의 감시 엔진이 넣는다
+ * (`api.platform` = native / browser / none).
  */
 export function AutoTradeTab({ api, signals, exchange }: Props) {
   const {
@@ -84,6 +84,10 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
     lastRefreshAt,
     liveRefresh,
   } = api;
+  /** 브라우저(웹 배포본)인가 — 탭이 열려 있는 동안 직접 주문한다 */
+  const isBrowser = api.platform === 'browser';
+  /** 앱도 브라우저도 아닌 환경 — 모의 시뮬레이션만 */
+  const simulateOnly = api.platform === 'none';
   const [apiKey, setApiKey] = useState('');
   const [secret, setSecret] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -144,8 +148,11 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
   const justSaved = savedAt > 0 && !guardDirty;
   const guardStateLabel = guardDirty ? '저장 안 됨' : justSaved ? '✓ 저장됨' : '저장됨';
 
-  /** 50% 반익절을 이미 마친 포지션 키 — 네이티브가 기록한 값 */
-  const partialDone = useMemo(() => new Set(native?.partialTpDone ?? []), [native?.partialTpDone]);
+  /** 50% 반익절을 이미 마친 포지션 키 — 네이티브가 기록한 값(브라우저는 이 탭이 기록) */
+  const partialDone = useMemo(
+    () => new Set(native?.partialTpDone ?? api.partialTpDone ?? []),
+    [native?.partialTpDone, api.partialTpDone],
+  );
 
   const notify = (text: string) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -213,7 +220,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
             <h2 data-auto-badge>{badge.label}</h2>
             <p>
               {config.enabled
-                ? `${modeLabel} · ${config.intervalSec}초마다 감시 · 리스크 ${config.riskPct}% · 레버리지 ${leverageCapLabel(config.maxLeverage)} · 최대 ${config.maxPositions}포지션 · 반익절 ${config.partialTp ? 'ON' : 'OFF'}`
+                ? `${modeLabel} · ${config.intervalSec}초마다 감시 · 리스크 ${config.riskPct}% · 레버리지 ${leverageCapLabel(config.maxLeverage)} · 최대 ${config.maxPositions}포지션 · 반익절 ${config.partialTp ? 'ON' : 'OFF'}${isBrowser ? ' · 이 탭이 열려 있는 동안' : ''}`
                 : '기본은 꺼짐 + 모의투자입니다. 켜기 전에 아래 안전장치를 확인하세요.'}
             </p>
           </div>
@@ -310,10 +317,10 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
           </div>
         )}
         <div className="auto-hero-foot">
-          <span>마지막 확인 {fmtClock(native?.lastTickAt ?? runtime.logs[0]?.at ?? 0)}</span>
+          <span>마지막 확인 {fmtClock(native?.lastTickAt ?? api.browserTickAt ?? runtime.logs[0]?.at ?? 0)}</span>
           <span data-auto-seed>
             {seed > 0
-              ? `감시 ${native?.armed ?? 0}건 · 계좌 기준 ${fmtUsdt(seed)}`
+              ? `감시 ${native?.armed ?? api.armedPlans.length}건 · 계좌 기준 ${fmtUsdt(seed)}`
               : keys.hasKeys
                 ? '계좌 잔고 확인 중 · 잠시만 기다려 주세요'
                 : '실계좌 미연결 — 키를 연결하면 잔고 기준으로 계산'}
@@ -334,13 +341,24 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
         </div>
       )}
 
-      {!api.supported && (
+      {isBrowser && (
         <div className="auto-note" data-auto-browser-note>
-          <b>지금은 브라우저입니다 — 모의 시뮬레이션 모드</b>
+          <b>브라우저에서도 실제 계좌로 자동매매가 돕니다</b>
           <p>
-            실제 주문·24시간 감시는 COTA 안드로이드 앱(v{AUTOTRADE_MIN_APK}+)에서만 동작합니다. 브라우저에서는 같은
-            안전장치 규칙으로 어떤 시그널이 통과/거부되는지 미리 확인할 수 있어요. API 키는 앱 기기
-            안에만 저장되고, 웹뷰로 Secret이 내려오지 않습니다.
+            OKX API 키 연결 · 잔고/포지션 조회 · 원클릭 주문 · 자동매매가 이 화면에서 바로 동작합니다(감시는{' '}
+            <b>이 탭이 열려 있는 동안</b> {config.intervalSec}초 주기). API 키는 서버로 전송되지 않고{' '}
+            <b>이 브라우저(localStorage)에만</b> 저장됩니다. 화면을 꺼도 24시간 감시가 필요할 때만 안드로이드 앱(v
+            {AUTOTRADE_MIN_APK}+)을 쓰세요.
+          </p>
+        </div>
+      )}
+
+      {simulateOnly && (
+        <div className="auto-note" data-auto-browser-note>
+          <b>이 환경에서는 모의 시뮬레이션만 돕니다</b>
+          <p>
+            https 주소로 열거나 COTA 안드로이드 앱(v{AUTOTRADE_MIN_APK}+)을 쓰면 키 연결·실제 주문·24시간 감시가
+            동작합니다. 지금은 같은 안전장치 규칙으로 어떤 시그널이 통과/거부되는지 미리 확인할 수 있어요.
           </p>
         </div>
       )}
@@ -407,7 +425,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
             </div>
             <div className="auto-key-row">
               <span>Secret</span>
-              <code>기기 안에만 저장 · 화면에 표시하지 않음</code>
+              <code>{isBrowser ? '이 브라우저에만 저장 · 화면에 표시하지 않음' : '기기 안에만 저장 · 화면에 표시하지 않음'}</code>
             </div>
             <div className="auto-key-actions">
               <button type="button" onClick={() => void api.testConnection()} disabled={busy === 'test'}>
@@ -492,7 +510,8 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
             <li>발급 직후 뜨는 Secret(1회만 표시)과 Passphrase를 위에 붙여넣고 저장</li>
           </ol>
           <p className="auto-guide-warn">
-            ⚠️ 출금 권한이 켜진 키는 절대 넣지 마세요. 키는 이 기기 저장소에만 남고 COTA 서버로는 전송되지
+            ⚠️ 출금 권한이 켜진 키는 절대 넣지 마세요. 키는{' '}
+            {isBrowser ? '이 브라우저(localStorage)에만' : '이 기기 저장소에만'} 남고 COTA 서버로는 전송되지
             않습니다.
           </p>
         </div>
@@ -835,7 +854,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
                     type="button"
                     className="auto-mini danger"
                     data-auto-close={p.symbol}
-                    disabled={busy === `close:${p.symbol}` || !api.supported}
+                    disabled={busy === `close:${p.symbol}`}
                     onClick={() => {
                       const label = `${p.symbol.replace('USDT', '')} ${p.holdSide === 'long' ? '롱' : '숏'} ${formatQty(
                         p.total,
@@ -860,19 +879,20 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
         <header className="auto-card-head">
           <h3>④ 체결 · 거부 · 차단 로그</h3>
           <div className="auto-log-actions">
-            {!api.supported && (
+            {simulateOnly && (
               <button type="button" className="auto-mini" onClick={() => api.simulate()} data-auto-simulate>
                 ▶ 시뮬레이션 실행
               </button>
             )}
             <span className="auto-tag" data-auto-fillcount>
-              오늘 체결 {fillsToday}건 · 감시 {native?.armed ?? 0}건
+              오늘 체결 {fillsToday}건 · 감시 {native?.armed ?? api.armedPlans.length}건
             </span>
           </div>
         </header>
         {runtime.logs.length === 0 ? (
           <div className="auto-empty">
-            아직 기록이 없습니다. {api.supported ? '자동매매를 켜면 감시·체결·거부가 이곳에 쌓입니다.' : '시뮬레이션을 실행해 보세요.'}
+            아직 기록이 없습니다.{' '}
+            {!simulateOnly ? '자동매매를 켜면 감시·체결·거부가 이곳에 쌓입니다.' : '시뮬레이션을 실행해 보세요.'}
           </div>
         ) : (
           <ul className="auto-log-list">

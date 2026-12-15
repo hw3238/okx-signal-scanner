@@ -92,7 +92,8 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
    급등/급락/거래량 3x+ 필터, 행에서 오더북 벽·스캐너로 바로 이동.
 2. **📊 실시간 포지션 관제탑** — 네이티브 OKX 브리지(positions · partialTp · moveStopToBreakeven · closePosition)로
    미실현 손익·ROE·청산 거리·SL/TP를 한눈에. 원탭 **50% 반익절 · 본절 SL · 시장가 청산**.
-   브라우저에서는 시뮬레이션 프리뷰로 UI·조작감 확인.
+   앱은 네이티브 브리지, 브라우저는 키를 연결했을 때 직접 서명(Web Crypto)해 같은 계좌를 읽는다
+   (키가 없으면 시뮬레이션 프리뷰).
 3. **🗺️ 전 종목 마켓 히트맵** — USDT 무기한 코인 전 종목(약 288)을 24h 거래대금(완화 스케일) 타일로, 등락률 색(±6% 포화).
    메이저/AI/L1·L2/밈/DeFi 섹터 필터, 타일 클릭 시 상세 + 오더북 벽.
 4. **🧪 나만의 백테스트 랩** — OKX 실제 500봉(1H/4H)으로 7대 기법 중 택1 또는 전체, 손절폭·목표 R을 바꿔
@@ -122,6 +123,28 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - **CORS**: OKX `rubik` 통계(롱숏·테이커·OI)는 응답에 `Access-Control-Allow-Origin` 이 없어
   브라우저에서 직접 읽을 수 없다. 웹에서는 펀딩·가격·최근 체결로 계산한 **추정치(추정 라벨)** 를 쓰고,
   APK 에서는 네이티브 프록시(`AppShell.okxRubik`, 허용 경로 `/api/v5/rubik/`)로 원본을 읽는다.
+  반면 **계정·주문(`/api/v5/account/*`·`/api/v5/trade/*`)은 이 출처(`https://hw3238.github.io`)의
+  CORS 를 허용**한다 (`access-control-allow-headers: *`) — 그래서 브라우저가 직접 서명·주문할 수 있다.
+
+## 브라우저에서 직접 연결 (웹 배포본)
+
+앱(APK) 없이 웹에서도 실제 OKX 계좌로 자동매매가 돈다. APK 재빌드는 필요 없다(웹만 갱신).
+
+- **서명**: `src/lib/okxSign.ts` — `Base64(HMAC-SHA256(secret, timestamp+METHOD+path+body))`,
+  timestamp 는 ISO-8601 UTC(ms). 네이티브 `OkxApi.java` 와 같은 규격·같은 헤더,
+  모의투자는 `x-simulated-trading: 1`. 브라우저 `crypto.subtle`(https 필수)을 쓴다.
+- **클라이언트**: `src/api/okxPrivate.ts` — 잔고·포지션·레버리지·주문(attachAlgoOrds TP/SL)·
+  청산·부분익절·대기 알고 주문(conditional+oco 병합)·amend 폴백·과거 포지션·계약 스펙·캔들.
+  규칙·한글 오류 문구는 네이티브와 **같은 표**(`okxErrors.ts`)를 쓴다.
+- **키 저장**: `src/lib/okxKeys.ts` — `localStorage('cota.okx.keys.v1')` 에만. 화면·로그에는 마스킹 값만
+  (`apiKeyMasked` · `secretSet` · `passphraseSet`). Supabase 로는 절대 보내지 않는다(화이트리스트만 전송).
+- **감시 엔진**: `src/lib/browserAutoTrade.ts` — `intervalSec` 마다 잔고 → 1일 손실 한도 →
+  조기 손절/익절(15m·5m 동시 확인) → 50% 반익절 → 본절 SL → 감시 목록 진입 판정.
+  진행 상태(반익절 완료·본절 대기·최고 R)는 `cota.okx.autotrade.state.v1` 에 남겨 새로고침에도 중복 실행이 없다.
+- **한계**: 브라우저 탭이 닫히거나 백그라운드로 밀리면 타이머가 멈춘다(24시간 감시는 APK).
+  공용 PC 에서는 키 삭제를 권한다.
+- **검증**: `npm run check:okx-browser`(서명·키 저장·주문 body·알고 주문·감시 한 주기, 99건) ·
+  `npm run okx-browser-e2e`(Playwright, 가짜 OKX 서버가 **서명까지 재계산 검증**, 43건).
 
 ## 네이티브 (안드로이드)
 

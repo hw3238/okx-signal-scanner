@@ -1,5 +1,5 @@
 /**
- * 🤖 비트겟 자동매매 E2E — Capacitor 네이티브 브리지를 모킹해 확인한다.
+ * 🤖 OKX 자동매매 E2E — Capacitor 네이티브 브리지를 모킹해 확인한다(앱=APK 경로).
  *
  *  1) 메뉴 허브 최상단 카드 · 상태 배지(꺼짐 / 모의투자 / 실거래)
  *  2) API 키 저장 → 연결 테스트 → 잔고 표시 (Secret 원문은 화면에 없음)
@@ -127,12 +127,12 @@ function snapshotScript() {
     candlesLoaded: 0,
     candleAt: now,
   };
-  localStorage.setItem('cota.exchange.v1', 'bitget');
+  localStorage.setItem('cota.exchange.v1', 'okx');
   localStorage.setItem(
     'cota.scan.snapshot.v2',
     JSON.stringify({
       v: 2,
-      exchange: 'bitget',
+      exchange: 'okx',
       at: now,
       contracts: [contract],
       markets: 1,
@@ -200,7 +200,7 @@ const NATIVE_MOCK = () => {
     'saveImage',
     'shareImage',
     'openExternal',
-    'openBitgetFutures',
+    'openOkxSwap',
     'appInfo',
     'notificationPermission',
     'requestNotificationPermission',
@@ -208,13 +208,13 @@ const NATIVE_MOCK = () => {
     'canInstallPackages',
     'openInstallPermissionSettings',
     'downloadAndInstallApk',
-    'bitgetSaveKeys',
-    'bitgetHasKeys',
-    'bitgetClearKeys',
-    'bitgetTestConnection',
-    'bitgetGetPositions',
-    'bitgetPlaceOrder',
-    'bitgetClosePosition',
+    'okxSaveKeys',
+    'okxHasKeys',
+    'okxClearKeys',
+    'okxTestConnection',
+    'okxGetPositions',
+    'okxPlaceOrder',
+    'okxClosePosition',
     'autoTradeStart',
     'autoTradeStop',
     'autoTradeSync',
@@ -223,27 +223,27 @@ const NATIVE_MOCK = () => {
   ].map((name) => ({ name, rtype: 'promise' }));
   methods.push({ name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' });
   // v1.4.0 이하 APK 흉내 — 자동매매 메서드가 아예 없다
-  if (window.__oldApk) methods = methods.filter((m) => !/^(bitget|autoTrade)/.test(m.name));
+  if (window.__oldApk) methods = methods.filter((m) => !/^(okx|autoTrade)/.test(m.name));
 
   const handlers = {
     appInfo: async () => ({ versionName: '1.5.2', versionCode: 8, packageName: 'com.cota.okx' }),
     notificationPermission: async () => ({ granted: true, supported: true }),
     canInstallPackages: async () => ({ allowed: true }),
-    bitgetSaveKeys: async (o) => {
-      window.__auto.calls.push({ method: 'bitgetSaveKeys', demo: o.demo, keyLen: (o.apiKey || '').length, secretLen: (o.secret || '').length });
+    okxSaveKeys: async (o) => {
+      window.__auto.calls.push({ method: 'okxSaveKeys', demo: o.demo, keyLen: (o.apiKey || '').length, secretLen: (o.secret || '').length });
       window.__auto.keys = { apiKey: o.apiKey };
       window.__auto.demo = !!o.demo;
       return state();
     },
-    bitgetHasKeys: async () => state(),
-    bitgetClearKeys: async () => {
-      window.__auto.calls.push({ method: 'bitgetClearKeys' });
+    okxHasKeys: async () => state(),
+    okxClearKeys: async () => {
+      window.__auto.calls.push({ method: 'okxClearKeys' });
       window.__auto.keys = null;
       window.__auto.running = false;
       return { hasKeys: false, demo: window.__auto.demo };
     },
-    bitgetTestConnection: async () => {
-      window.__auto.calls.push({ method: 'bitgetTestConnection', demo: window.__auto.demo });
+    okxTestConnection: async () => {
+      window.__auto.calls.push({ method: 'okxTestConnection', demo: window.__auto.demo });
       return {
         ok: true,
         demo: window.__auto.demo,
@@ -251,17 +251,17 @@ const NATIVE_MOCK = () => {
         available: window.__auto.available ?? 1000.5,
         unrealizedPL: 12.34,
         posMode: 'one_way_mode',
-        // v1.5.1 — 비트겟 통합계정(UTA) 자동 판별 결과
-        accountMode: 'uta',
+        // OKX 계정 종류 — 화면 표기('OKX 통합계정')
+        accountMode: 'okx',
       };
     },
-    bitgetGetPositions: async () => ({ ok: true, positions: window.__auto.positions }),
-    bitgetPlaceOrder: async (o) => {
+    okxGetPositions: async () => ({ ok: true, positions: window.__auto.positions }),
+    okxPlaceOrder: async (o) => {
       // 주문 실패 주입 — 거래소가 영문 코드만 돌려주는 상황을 재현한다(v1.5.5 한글 사유 검증).
       if (window.__auto.failOnce) {
         const f = window.__auto.failOnce;
         window.__auto.failOnce = null;
-        window.__auto.calls.push({ method: 'bitgetPlaceOrder', failed: f.code });
+        window.__auto.calls.push({ method: 'okxPlaceOrder', failed: f.code });
         return { ok: false, code: f.code, error: f.error ?? f.raw ?? '', raw: f.raw ?? '', recovery: f.recovery ?? [] };
       }
       window.__auto.orders.push(o);
@@ -281,7 +281,7 @@ const NATIVE_MOCK = () => {
       });
       return { ok: true, orderId: `ord-${window.__auto.orders.length}`, clientOid: o.clientOid };
     },
-    bitgetClosePosition: async (o) => {
+    okxClosePosition: async (o) => {
       window.__auto.closes = window.__auto.closes || [];
       window.__auto.closes.push(o);
       window.__auto.positions = (window.__auto.positions || []).filter(
@@ -451,6 +451,9 @@ async function open({ native = true, blockMarket = true, oldApk = false, seedCon
     await ctx.route('**://api.bitget.com/**', (route) => route.abort());
     await ctx.route('**://api.github.com/**', (route) => route.abort());
     await ctx.route('**://api.upbit.com/**', (route) => route.abort());
+    // OKX rubik 통계는 CORS 헤더가 없어 브라우저에서 읽을 수 없다(앱은 네이티브 프록시).
+    // 라우트를 끊어 두면 앱이 '추정' 지표로 넘어가고, 콘솔에 CORS 문구가 쌓이지 않는다.
+    await ctx.route('**://www.okx.com/api/v5/rubik/**', (route) => route.abort());
   }
   const page = await ctx.newPage();
   const errors = [];
@@ -495,7 +498,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.waitForTimeout(400);
   check(await page.locator('[data-menu="auto"]').count() === 1, '메뉴 허브 최상단 자동매매 카드');
   check((await text(page, '[data-auto-menu-badge]')) === '꺼짐', '기본 배지 = 꺼짐', await text(page, '[data-auto-menu-badge]'));
-  check(/비트겟 자동매매/.test(await text(page, '[data-menu="auto"]')), '카드 제목 = 비트겟 자동매매');
+  check(/OKX 자동매매/.test(await text(page, '[data-menu="auto"]')), '카드 제목 = OKX 자동매매');
   await page.locator('[data-menu="auto"]').screenshot({ path: `${OUT}/58-auto-menu.png` }).catch(() => {});
 
   await page.locator('[data-menu="auto"]').click();
@@ -524,8 +527,8 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.locator('[data-auto-save]').click();
   await page.waitForTimeout(900);
 
-  const saved = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetSaveKeys'));
-  check(saved.length === 1 && saved[0].demo === true, '키 저장 → 네이티브 bitgetSaveKeys(demo=true)', JSON.stringify(saved[0] ?? {}));
+  const saved = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxSaveKeys'));
+  check(saved.length === 1 && saved[0].demo === true, '키 저장 → 네이티브 okxSaveKeys(demo=true)', JSON.stringify(saved[0] ?? {}));
   check((saved[0]?.secretLen ?? 0) >= 20, 'Secret 원문이 네이티브로 전달됨(화면에는 없음)', `len=${saved[0]?.secretLen}`);
   const keyPanel = await text(page, '[data-auto-keys]');
   check(/bg_liv••••••2c7d/.test(keyPanel), '저장 후 마스킹된 키만 표시', keyPanel.slice(0, 60));
@@ -535,7 +538,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   check(!/Passphrase[^•]{0,6}—/.test(keyPanel), 'Passphrase 에 — 표시 없음');
   const accountLine = await text(page, '[data-auto-account]');
   check(/모의투자 연결 · USDT \$1,235/.test(accountLine), '연결 테스트 → USDT 잔고 표시', accountLine);
-  check(/통합계정\(UTA\)/.test(accountLine), '계정 모드 표시 = 통합계정(UTA)', accountLine);
+  check(/OKX 통합계정/.test(accountLine), '계정 모드 표시 = OKX 통합계정', accountLine);
 
   // 1회 리스크 50% — 사용자 요청(시드의 50%까지) · 고위험 경고
   // v1.5.6 — ②는 초안(draft)이다: 저장을 누르기 전에는 설정이 바뀌지 않는다.
@@ -606,7 +609,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   const earlyText = await page.textContent('[data-auto-guards]');
   check(/SL 전 반대 시그널·추세 붕괴/.test(earlyText ?? ''), '안전장치 카드에 조기 손절 설명', (earlyText ?? '').slice(0, 100));
   check(
-    /수익 중 모멘텀 반전 익절/.test(earlyText ?? '') && /트레일링/.test(earlyText ?? ''),
+    /수익 중 모멘텀 반전/.test(earlyText ?? '') && /트레일링/.test(earlyText ?? ''),
     'v1.6.2 안내 — 수익 중 모멘텀 반전 익절·수익 트레일링까지 보호한다고 표시',
     (earlyText ?? '').slice(0, 160),
   );
@@ -747,7 +750,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.locator('[data-quick-order]').first().click();
   await page.waitForTimeout(800);
   const orders = await page.evaluate(() => window.__auto.orders);
-  check(orders.length === 1, '클릭 → 네이티브 bitgetPlaceOrder 1건', JSON.stringify(orders[0] ?? {}).slice(0, 90));
+  check(orders.length === 1, '클릭 → 네이티브 okxPlaceOrder 1건', JSON.stringify(orders[0] ?? {}).slice(0, 90));
   const o = orders[0] ?? {};
   check(o.symbol === 'BTCUSDT' && o.side === 'buy', '주문 방향: BTC 롱 → side=buy (one-way)');
   check(o.orderType === 'market', '시장가 주문');
@@ -784,7 +787,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
 }
 
 /* ================================================================== *
- * 3) 브라우저(네이티브 없음) — 모의 시뮬레이션
+ * 3) 브라우저(네이티브 없음) — 실제 계좌 API 로 동작(키 없으면 안내·차단)
  * ================================================================== */
 {
   const { ctx, page, errors } = await open({ native: false });
@@ -792,14 +795,18 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.waitForTimeout(300);
   await page.locator('[data-menu="auto"]').click();
   await page.waitForTimeout(400);
-  check(await page.locator('[data-auto-browser-note]').count() === 1, '브라우저 안내(모의 시뮬레이션) 표시');
+  check(await page.locator('[data-auto-browser-note]').count() === 1, '브라우저 안내 표시');
+  const note = await text(page, '[data-auto-browser-note]');
+  check(/브라우저에서도 실제 계좌로/.test(note) && /localStorage/.test(note), '브라우저 — 실제 계좌·localStorage 안내', note.slice(0, 70));
   await page.locator('[data-auto-save], .auto-key-form button').first().click().catch(() => {});
   await page.waitForTimeout(300);
-  check(/브라우저에서는 키를 저장할 수 없습니다/.test(await text(page, '[data-auto-error]')), '브라우저에서 키 저장 불가 안내');
+  check(/모두 입력/.test(await text(page, '[data-auto-error]')), '브라우저에서도 키 저장 시도 → 입력 검증', await text(page, '[data-auto-error]'));
 
+  // 키 없이 켜기 → 실제 주문을 낼 수 없으므로 연결을 먼저 요구한다.
   await page.locator('[data-auto-toggle]').click();
   await page.waitForTimeout(600);
-  check((await text(page, '[data-auto-badge]')) === '모의투자 가동 중', '브라우저에서도 모의투자 가동 표시');
+  check(/API 키를 연결/.test(await text(page, '[data-auto-error]')), '키 없이 자동매매 켜기 → 연결 안내', await text(page, '[data-auto-error]'));
+  check((await text(page, '[data-auto-badge]')) === '꺼짐', '키 없으면 자동매매는 꺼짐 유지', await text(page, '[data-auto-badge]'));
   await page.locator('[data-daily-preset="off"]').click();
   await page.waitForTimeout(300);
   await saveGuards(page);
@@ -811,12 +818,9 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.locator('[data-daily-preset="4.5"]').click();
   await page.waitForTimeout(200);
   await saveGuards(page);
-  await page.locator('[data-auto-simulate]').click();
-  await page.waitForTimeout(500);
-  const logs = await text(page, '[data-auto-logs]');
-  // v1.5.5 — 브라우저는 실계좌가 없어 계산 기준이 없다. 숫자를 지어내지 않고 연결 안내를 남긴다.
-  check(/실계좌 잔고가 없어 계산할 수 없습니다|\[모의 체결\]|\[모의\].*거부/.test(logs), '시뮬레이션 → 계좌 미연결 안내(또는 모의 체결/거부)', logs.slice(0, 90));
   await page.locator('[data-auto-root]').screenshot({ path: `${OUT}/57-autotrade-browser.png` }).catch(() => {});
+  const saved = await page.evaluate(() => localStorage.getItem('cota.okx.keys.v1'));
+  check(saved === null, '브라우저 — 키를 입력하지 않았으므로 저장 없음', String(saved));
   check(errors.length === 0, '브라우저 시나리오 콘솔 에러 0건', errors.slice(0, 2).join(' | '));
   await ctx.close();
 }
@@ -833,7 +837,8 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   const bridgeCount = await page.locator('[data-auto-bridge-missing]').count();
   check(bridgeCount >= 1, '구버전 APK: 업데이트 필요 안내 표시', `${bridgeCount}개`);
   const note = await text(page, '[data-auto-bridge-missing]');
-  check(/v1\.6\.0/.test(note) && /APK/.test(note), '업데이트 안내에 v1.6.0·APK 안내', note.slice(0, 60));
+  // OKX 판은 첫 배포(v1.0.0)부터 자동매매 브리지가 있다 — 안내도 그 기준을 쓴다.
+  check(/v1\.0\.0/.test(note) && /APK/.test(note), '업데이트 안내에 v1.0.0·APK 안내', note.slice(0, 60));
   check(/^(?!.*브라우저)/.test(note), '구버전 APK를 브라우저로 오해하지 않음');
   check(errors.length === 0, '구버전 APK 콘솔 에러 0건', errors.slice(0, 2).join(' | '));
   await page.screenshot({ path: `${OUT}/62-autotrade-old-apk.png`, fullPage: true }).catch(() => {});
@@ -857,7 +862,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.fill('[data-auto-input="passphrase"]', 'cota-passphrase');
   await page.locator('[data-auto-save]').click();
   await page.waitForTimeout(1000);
-  const saved = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetSaveKeys').pop());
+  const saved = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxSaveKeys').pop());
   check(saved?.demo === false, '실거래 키 저장 → 네이티브 demo=false', JSON.stringify(saved ?? {}));
   const keyTag = await text(page, '[data-auto-keys] .auto-tag');
   check(/연결됨 · 실거래/.test(keyTag), '실거래 키 연결 표시', keyTag);
@@ -917,7 +922,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   await page.locator('[data-auto-close="BTCUSDT"]').click();
   await page.waitForTimeout(900);
   const closes = await page.evaluate(() => window.__auto.closes ?? []);
-  check(closes.length === 1, '청산 클릭 → 네이티브 bitgetClosePosition 1건', JSON.stringify(closes[0] ?? {}));
+  check(closes.length === 1, '청산 클릭 → 네이티브 okxClosePosition 1건', JSON.stringify(closes[0] ?? {}));
   const c = closes[0] ?? {};
   check(c.symbol === 'BTCUSDT' && c.holdSide === 'long', '청산 대상: BTC 롱(포지션 방향 그대로)', `${c.symbol}/${c.holdSide}`);
   check(Math.abs(Number(c.size) - 0.025) < 1e-9, '청산 수량 = 보유 수량', c.size);
@@ -950,9 +955,9 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   check(/가용 \$1,001/.test(balance) && /미실현/.test(balance), '가용 잔고·미실현 손익 표시', balance.slice(0, 80));
   check(/실시간 · (방금 전|\d+초 전)/.test(await text(page, '[data-auto-refresh]')), '실시간 갱신 표시(방금 전)', await text(page, '[data-auto-refresh]'));
 
-  const before = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetTestConnection').length);
+  const before = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxTestConnection').length);
   await page.waitForTimeout(13_000);
-  const after = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetTestConnection').length);
+  const after = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxTestConnection').length);
   check(after > before, '화면이 열려 있으면 잔고를 주기적으로 다시 조회', `${before} → ${after}회`);
   check(/초 전|방금 전/.test(await text(page, '[data-auto-refresh]')), '갱신 시각이 계속 따라온다', await text(page, '[data-auto-refresh]'));
   await page.locator('[data-auto-balance]').screenshot({ path: `${OUT}/63-auto-live-balance.png` }).catch(() => {});
@@ -962,9 +967,9 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   // 화면을 나가면 interval 정리 → 더 이상 계좌를 조회하지 않는다
   await page.evaluate(() => document.querySelector('.bottom-nav [data-tab="scanner"]')?.click());
   await page.waitForTimeout(700);
-  const left = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetTestConnection').length);
+  const left = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxTestConnection').length);
   await page.waitForTimeout(13_000);
-  const leftAfter = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'bitgetTestConnection').length);
+  const leftAfter = await page.evaluate(() => window.__auto.calls.filter((c) => c.method === 'okxTestConnection').length);
   check(leftAfter === left, '자동매매 화면을 나가면 실시간 갱신 중지', `${left} → ${leftAfter}회`);
   check(errors.length === 0, '실시간 갱신 시나리오 콘솔 에러 0건', errors.slice(0, 2).join(' | '));
   await ctx.close();
@@ -993,7 +998,7 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   // 안내 버튼 → 자동매매(계좌 연결) 화면
   await page.locator('.cockpit-connect').first().click();
   await page.waitForTimeout(600);
-  check(await page.locator('[data-auto-root]').count() === 1, '카드의 계좌 연결 버튼 → 비트겟 자동매매 화면');
+  check(await page.locator('[data-auto-root]').count() === 1, '카드의 계좌 연결 버튼 → OKX 자동매매 화면');
 
   // 키 연결 → 카드·히어로가 계좌 잔고 기준으로 바뀐다
   await page.fill('[data-auto-input="key"]', 'bg_demokey_1234567890abcdef');
@@ -1065,16 +1070,16 @@ const storedConfig = (page) => page.evaluate(() => JSON.parse(localStorage.getIt
   // 거래소가 영문 코드만 돌려준 경우 — 한글 사유 + 원문 코드 + 자동 보정 기록
   await page.evaluate(() => {
     window.__auto.failOnce = {
-      code: '40774',
-      error: 'The order type for unilateral position must also be the unilateral position type.',
-      raw: 'The order type for unilateral position must also be the unilateral position type.',
+      code: '59000',
+      error: 'Order failed. Please change the position mode settings.',
+      raw: 'Order failed. Please change the position mode settings.',
       recovery: ['포지션 모드에 맞춰 주문 형식 변경(단방향)'],
     };
   });
   await page.locator('[data-quick-order]').first().click();
   await page.waitForTimeout(900);
   const failDialog = page.__dialogs.slice(-1).join(' ');
-  check(/포지션 모드/.test(failDialog) && /코드 40774/.test(failDialog), '실패 사유가 한글(코드 포함)로 안내된다', failDialog.slice(0, 100));
+  check(/포지션 모드/.test(failDialog) && /59000/.test(failDialog), '실패 사유가 한글(코드 포함)로 안내된다', failDialog.slice(0, 110));
   // 메뉴 탭 → 허브 → 자동매매 화면에서 로그를 확인한다.
   await page.evaluate(() => document.querySelector('.bottom-nav [data-tab="menu"]')?.click());
   await page.waitForTimeout(400);
@@ -1134,7 +1139,7 @@ const readSymbolUi = (page) =>
   const fresh = await readSymbolUi(page);
   check(fresh.stored === 'crypto' && fresh.onCrypto, '허용 종목 기본값 = 전체 코인(crypto)', fresh.stored);
   check(fresh.buttons === 2, '허용 종목 2택(전체 코인·메이저 4종 · 주식선물 제거)', `${fresh.buttons}개`);
-  check(/모든 비트겟 코인 선물/.test(fresh.hint) && !/주식선물/.test(fresh.hint), '전체 코인 설명 = 모든 비트겟 코인 선물', fresh.hint);
+  check(/모든 OKX 코인 선물/.test(fresh.hint) && !/주식선물/.test(fresh.hint), '전체 코인 설명 = 모든 OKX 코인 선물', fresh.hint);
   await page.locator('.auto-options').screenshot({ path: `${OUT}/75-auto-symbol-scope.png` }).catch(() => {});
 
   await page.locator('[data-auto-symbols="majors"]').click();

@@ -78,22 +78,16 @@ export interface RealHistoryResult {
 }
 
 /**
- * 비트겟 과거 포지션을 불러와 DNA 입력으로 바꾼다.
+ * OKX 과거 포지션을 불러와 매매 DNA 입력으로 바꾼다.
  *
- *  · 네이티브 브리지(`AppShell.okxPositionHistory`)가 있는 APK 에서만 실제로 요청한다.
- *    이 메서드가 없는 APK·웹에서는 **불가능**을 그대로 돌려준다(네트워크 요청 0건).
+ *  · 앱(APK)은 네이티브 브리지(`AppShell.okxPositionHistory`),
+ *    브라우저는 키가 연결돼 있으면 `okxPrivate.positionHistory` 로 직접 읽는다.
+ *    브리지가 없는 설치본·키 없는 브라우저는 **불가능**을 그대로 돌려준다(주문·계정 요청 0건).
  *  · R 은 `netProfit ÷ 증거금(marginSize)` 로 계산한다 — 증거금이 없는 행은 R 을 만들 수 없어 건너뛴다.
  *    (없는 값을 0R 로 세면 승률·손익이 왜곡된다)
  */
 export async function loadRealAccountHistory(days = 90): Promise<RealHistoryResult> {
-  if (!isNativeApp()) {
-    return {
-      status: 'unavailable',
-      trades: [],
-      reason: '웹 버전에서는 계좌의 과거 체결에 접근할 수 없습니다(키는 앱 안에만 저장됩니다).',
-      days,
-    };
-  }
+  // 앱은 네이티브 브리지, 브라우저는 키가 연결돼 있으면 직접 서명해 읽는다(키·브리지가 없으면 'unavailable').
   const res = await okxHistory(days);
   if (!res.ok) {
     return {
@@ -101,7 +95,9 @@ export async function loadRealAccountHistory(days = 90): Promise<RealHistoryResu
       trades: [],
       reason:
         res.reason === 'bridge-missing'
-          ? '이 앱 버전에는 과거 체결 조회 기능이 아직 없습니다. 앱을 최신 버전으로 올리면 자동으로 연결됩니다.'
+          ? isNativeApp()
+            ? '이 앱 버전에는 과거 체결 조회 기능이 아직 없습니다. 앱을 최신 버전으로 올리면 자동으로 연결됩니다.'
+            : '메뉴 → OKX 자동매매에서 API 키를 연결하면 계좌의 과거 체결로 매매 DNA를 만들 수 있습니다.'
           : res.error || '과거 체결을 불러오지 못했습니다.',
       days,
     };

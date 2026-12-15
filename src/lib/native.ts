@@ -1,5 +1,29 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import {
+  accountConfig as browserAccountConfig,
+  closePosition as browserClosePosition,
+  moveStopToBreakeven as browserMoveStopToBreakeven,
+  partialTp as browserPartialTp,
+  placeOrder as browserPlaceOrder,
+  positionHistory as browserPositionHistory,
+  positions as browserPositions,
+  testConnection as browserTestConnection,
+} from '../api/okxPrivate';
 import type { PlaceOrderParams } from './autotrade';
+import {
+  clearOkxKeys as browserClearOkxKeys,
+  loadOkxKeys,
+  okxKeySnapshot,
+  saveOkxKeys as browserSaveOkxKeys,
+} from './okxKeys';
+import { okxCryptoReady } from './okxSign';
+import {
+  resetAgentState,
+  runBrowserTick,
+  type BrowserAgentState,
+  type BrowserTickInput,
+  type BrowserTickResult,
+} from './browserAutoTrade';
 
 interface AppShellPlugin {
   saveImage(options: { base64: string; fileName: string }): Promise<{ uri: string }>;
@@ -389,20 +413,54 @@ export async function downloadAndInstallApk(
 }
 
 /* ------------------------------------------------------------------ *
- * 🤖 비트겟 자동매매 (v1.5.0+)
+ * 🤖 OKX 자동매매
  *
- *  Private API 서명·주문은 **안드로이드 네이티브**에서만 일어난다.
- *  웹은 명령과 결과(마스킹·잔고·포지션·로그)만 주고받고, Secret은 웹뷰로 내려오지 않는다.
- *  브라우저(웹 배포본)에서는 모든 함수가 `supported:false`로 끝나고, 화면은 모의 시뮬레이션으로 동작한다.
+ *  같은 함수가 **환경에 따라 두 갈래**로 동작한다(`autoTradePlatform`).
+ *   · native  — 안드로이드 APK. Private API 서명·주문은 네이티브(`OkxApi.java`)가 하고,
+ *               웹은 명령과 결과(마스킹·잔고·포지션·로그)만 주고받는다(Secret 이 웹뷰로 내려오지 않는다).
+ *   · browser — 웹 배포본. OKX 가 이 출처의 CORS 를 허용하므로 화면이 Web Crypto 로 직접 서명·주문한다.
+ *               키는 **이 브라우저(localStorage)** 에만 저장되고 어디에도 전송되지 않는다.
+ *               감시는 탭이 열려 있는 동안만 돈다(24시간은 APK).
+ *   · none    — Web Crypto·저장소가 없는 환경: 키 저장·주문 불가(안내만).
  * ------------------------------------------------------------------ */
 
 export interface AutoTradeBridgeInfo {
   supported: boolean;
 }
 
-/** 자동매매 브리지 사용 가능 여부 — 앱(APK)에서만 true */
+/**
+ * 자동매매가 실제로 도는 환경.
+ *  · `native`  — 안드로이드 APK. 24시간 포그라운드 서비스가 주문·감시를 맡는다.
+ *  · `browser` — 웹 배포본. **탭이 열려 있는 동안** 이 화면이 같은 규칙으로 직접 주문한다
+ *                (OKX 가 이 출처의 CORS 를 허용하고, Web Crypto 로 서명한다).
+ *  · `none`    — 서명(Web Crypto)·저장소(localStorage)가 없는 환경 — 모의 시뮬레이션만.
+ */
+export type AutoTradePlatform = 'native' | 'browser' | 'none';
+
+export function autoTradePlatform(): AutoTradePlatform {
+  if (isNativeApp()) return 'native';
+  return okxCryptoReady() && hasLocalStorage() ? 'browser' : 'none';
+}
+
+/** 자동매매(키 저장·주문·포지션)를 실제로 쓸 수 있는가 — 앱 또는 브라우저 */
 export function autoTradeSupported(): boolean {
-  return isNativeApp();
+  return autoTradePlatform() !== 'none';
+}
+
+/** 지금이 웹 배포본(브라우저)인가 — 자동매매는 탭이 열려 있는 동안만 돈다 */
+export function isBrowserTrading(): boolean {
+  return autoTradePlatform() === 'browser';
+}
+
+function hasLocalStorage(): boolean {
+  try {
+    const probe = '__cota_probe__';
+    localStorage.setItem(probe, '1');
+    localStorage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface SaveKeysResult extends OkxKeyState {
@@ -416,6 +474,17 @@ export async function okxSaveKeys(input: {
   passphrase: string;
   demo: boolean;
 }): Promise<SaveKeysResult> {
+  if (isBrowserTrading()) {
+    // 브라우저 — 키는 이 브라우저(localStorage)에만 넣고 화면에는 마스킹 값만 돌려준다.
+    try {
+      const state = browserSaveOkxKeys(input);
+      // 새 키 = 새 계좌 → 진행 상태(반익절 완료·본절 대기 등)도 새로 시작한다.
+      resetAgentState();
+      return { supported: true, ...state };
+    } catch (e) {
+      return { supported: true, hasKeys: false, demo: input.demo, error: errText(e) };
+    }
+  }
   if (!isNativeApp()) return { supported: false, hasKeys: false, demo: input.demo };
   try {
     const res = await AppShell.okxSaveKeys(input);
@@ -430,7 +499,8 @@ export async function okxSaveKeys(input: {
  * (웹은 항상 최신이지만, 앱은 사용자가 업데이트해야 네이티브 기능이 생긴다)
  */
 export async function okxBridgeAvailable(): Promise<boolean> {
-  if (!isNativeApp()) return true;
+  // 브라우저는 브리지 개념이 없다 — 서명(Web Crypto)만 있으면 된다.
+  if (!isNativeApp()) return autoTradeSupported();
   try {
     await AppShell.okxHasKeys();
     return true;
@@ -440,6 +510,7 @@ export async function okxBridgeAvailable(): Promise<boolean> {
 }
 
 export async function okxKeyState(): Promise<OkxKeyState & { supported: boolean }> {
+  if (isBrowserTrading()) return { supported: true, ...okxKeySnapshot() };
   if (!isNativeApp()) return { supported: false, hasKeys: false, demo: true };
   try {
     return { supported: true, ...(await AppShell.okxHasKeys()) };
@@ -449,6 +520,10 @@ export async function okxKeyState(): Promise<OkxKeyState & { supported: boolean 
 }
 
 export async function okxClearKeys(): Promise<OkxKeyState & { supported: boolean }> {
+  if (isBrowserTrading()) {
+    resetAgentState();
+    return { supported: true, ...browserClearOkxKeys() };
+  }
   if (!isNativeApp()) return { supported: false, hasKeys: false, demo: true };
   try {
     return { supported: true, ...(await AppShell.okxClearKeys()) };
@@ -458,12 +533,50 @@ export async function okxClearKeys(): Promise<OkxKeyState & { supported: boolean
 }
 
 export async function okxTestConnection(): Promise<OkxAccount | null> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, error: 'API 키가 연결되지 않았습니다', code: 'no-keys' };
+    return browserTestConnection(keys);
+  }
   if (!isNativeApp()) return null;
   try {
     return await AppShell.okxTestConnection();
   } catch (e) {
     return { ok: false, error: errText(e) };
   }
+}
+
+/**
+ * 브라우저 계좌 설정(포지션 모드·계정 등급) — 앱의 `okxHasKeys` 처럼 화면이 미리 알 필요는 없지만,
+ * 자동매매 화면이 단방향/헤지 여부를 표시할 때 쓴다.
+ */
+export async function okxAccountConfig(): Promise<{ posMode: string; holdMode: string; acctLv: string } | null> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return null;
+    try {
+      return await browserAccountConfig(keys);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export type { BrowserTickInput, BrowserTickResult, BrowserAgentState };
+
+/**
+ * 🤖 브라우저 자동매매 한 주기 — 키를 이 모듈이 직접 읽어 서명에만 쓰고 화면으로 내보내지 않는다.
+ * `null` 이면 브라우저 자동매매를 쓸 수 없는 환경(또는 키 없음).
+ */
+export async function browserAutoTradeTick(
+  input: BrowserTickInput,
+  io: Parameters<typeof runBrowserTick>[2],
+): Promise<BrowserTickResult | null> {
+  if (!isBrowserTrading()) return null;
+  const keys = loadOkxKeys();
+  if (!keys) return null;
+  return runBrowserTick(keys, input, io);
 }
 
 /** 과거 포지션 조회 결과 — 브리지가 없는 설치본은 `bridge-missing` 으로 돌아온다. */
@@ -477,6 +590,16 @@ export type OkxHistoryFetch =
  *  · 웹에서는 네이티브에 접근할 수 없다 → `bridge-missing`.
  */
 export async function okxHistory(days = 90): Promise<OkxHistoryFetch> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, reason: 'bridge-missing', error: 'API 키가 연결되지 않았습니다' };
+    try {
+      const rows = await browserPositionHistory(keys, days);
+      return { ok: true, rows };
+    } catch (e) {
+      return { ok: false, reason: 'error', error: errText(e) };
+    }
+  }
   if (!isNativeApp()) return { ok: false, reason: 'bridge-missing', error: '웹에서는 네이티브 브리지를 쓸 수 없습니다' };
   try {
     const res = await AppShell.okxPositionHistory?.({ days });
@@ -507,6 +630,15 @@ export async function okxRubik(path: string): Promise<unknown[] | null> {
 }
 
 export async function okxPositions(): Promise<OkxPositionsResult> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, positions: [], error: 'API 키가 연결되지 않았습니다', code: 'no-keys' };
+    try {
+      return { ok: true, positions: await browserPositions(keys) };
+    } catch (e) {
+      return { ok: false, positions: [], error: errText(e) };
+    }
+  }
   if (!isNativeApp()) return { ok: false, positions: [], error: '앱에서만 조회할 수 있습니다' };
   try {
     return await AppShell.okxGetPositions();
@@ -518,8 +650,13 @@ export async function okxPositions(): Promise<OkxPositionsResult> {
 export async function okxPlaceOrder(
   params: PlaceOrderParams & { leverage: number; holdMode?: string },
 ): Promise<OkxOrderResult> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, error: 'API 키가 연결되지 않았습니다', code: 'no-keys' };
+    return browserPlaceOrder(keys, params);
+  }
   if (!isNativeApp()) {
-    return { ok: false, error: '브라우저에서는 실제 주문을 넣을 수 없습니다 (모의 시뮬레이션만)' };
+    return { ok: false, error: '이 환경에서는 실제 주문을 넣을 수 없습니다 — https 주소로 다시 열어 주세요' };
   }
   try {
     return await AppShell.okxPlaceOrder(params);
@@ -535,8 +672,13 @@ export async function okxClosePosition(input: {
   holdMode?: string;
   clientOid?: string;
 }): Promise<OkxOrderResult> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, error: 'API 키가 연결되지 않았습니다', code: 'no-keys' };
+    return browserClosePosition(keys, input);
+  }
   if (!isNativeApp()) {
-    return { ok: false, error: '브라우저에서는 포지션을 청산할 수 없습니다 (앱에서만 가능)' };
+    return { ok: false, error: '이 환경에서는 포지션을 청산할 수 없습니다 — https 주소로 다시 열어 주세요' };
   }
   try {
     return await AppShell.okxClosePosition(input);
@@ -555,8 +697,13 @@ export async function okxPartialTp(input: {
   percent?: number;
   holdMode?: string;
 }): Promise<OkxPartialTpResult> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, error: 'API 키가 연결되지 않았습니다', code: 'no-keys' };
+    return browserPartialTp(keys, input);
+  }
   if (!isNativeApp()) {
-    return { ok: false, error: '브라우저에서는 반익절을 실행할 수 없습니다 (앱에서만 가능)' };
+    return { ok: false, error: '이 환경에서는 반익절을 실행할 수 없습니다 — https 주소로 다시 열어 주세요' };
   }
   try {
     if (!AppShell.okxPartialTp) return { ok: false, error: '이 APK에는 반익절 기능이 없습니다 — 앱을 업데이트해 주세요' };
@@ -573,8 +720,13 @@ export async function okxMoveStopToBreakeven(input: {
   entry: number;
   holdMode?: string;
 }): Promise<OkxBreakevenResult> {
+  if (isBrowserTrading()) {
+    const keys = loadOkxKeys();
+    if (!keys) return { ok: false, error: 'API 키가 연결되지 않았습니다' };
+    return browserMoveStopToBreakeven(keys, input);
+  }
   if (!isNativeApp()) {
-    return { ok: false, error: '브라우저에서는 손절을 옮길 수 없습니다 (앱에서만 가능)' };
+    return { ok: false, error: '이 환경에서는 손절을 옮길 수 없습니다 — https 주소로 다시 열어 주세요' };
   }
   try {
     if (!AppShell.okxMoveStopToBreakeven) {

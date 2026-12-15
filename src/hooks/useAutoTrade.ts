@@ -2,8 +2,11 @@
  * 🤖 OKX 자동매매 상태 훅.
  *
  *  - 설정·로그·중복 진입 키는 이 브라우저(localStorage)에 남는다.
- *  - 실제 주문·감시는 앱(안드로이드) 네이티브가 맡는다. 브라우저에서는 같은 규칙으로
- *    **모의 시뮬레이션**만 돌려, 어떤 시그널이 왜 통과/거부됐는지 로그로 확인할 수 있다.
+ *  - 감시·주문은 두 갈래다(`autoTradePlatform`):
+ *      · 앱(안드로이드)  — 네이티브 포그라운드 서비스가 24시간 돌린다.
+ *      · 브라우저(웹)    — **탭이 열려 있는 동안** 이 화면이 `browserAutoTrade` 엔진으로 직접 주문한다.
+ *                          (OKX 가 이 출처의 CORS 를 허용하고, 키는 localStorage·서명은 Web Crypto)
+ *      · 둘 다 아닌 환경 — 같은 규칙으로 모의 시뮬레이션만 돈다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Contract, Signal } from '../engine/types';
@@ -54,12 +57,14 @@ import {
 } from '../lib/autotrade';
 import { accountKindLabel } from '../lib/bitgetUta';
 import {
+  autoTradePlatform,
   autoTradeResetDailyLimit,
   autoTradeStart,
   autoTradeStatus,
   autoTradeStop,
   autoTradeSupported,
   autoTradeSync,
+  browserAutoTradeTick,
   okxClearKeys,
   okxBridgeAvailable,
   okxClosePosition,
@@ -70,6 +75,7 @@ import {
   okxTestConnection,
   onAutoTradeEvent,
   type AutoTradeNativeStatus,
+  type AutoTradePlatform,
   type OkxAccount,
   type OkxKeyState,
   type OkxPosition,
@@ -172,10 +178,25 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   const [lastRefreshAt, setLastRefreshAt] = useState(0);
   /** 자동매매 화면이 열려 있는 동안만 실시간 잔고 갱신을 켠다 */
   const [liveRefresh, setLiveRefresh] = useState(false);
+  /** 브라우저 감시의 마지막 주기 시각 — 화면 `마지막 확인` */
+  const [browserTickAt, setBrowserTickAt] = useState(0);
+  /** 브라우저 감시가 이미 반익절을 마친 포지션 키 — 화면 배지 */
+  const [browserPartialDone, setBrowserPartialDone] = useState<string[]>([]);
   /** 중복 요청 방지 — 12초 주기와 포그라운드 복귀가 겹쳐도 한 번만 조회한다 */
   const refreshGuard = useRef({ busy: false, round: 0 });
+  /** 브라우저 감시 주기 — 이전 주기가 끝나기 전에 다음 주기를 시작하지 않는다 */
+  const browserTickGuard = useRef(false);
+  /** 마지막 브라우저 주기 시각 — 시그널 갱신으로 effect 가 다시 걸려도 10초 안에는 다시 돌지 않는다 */
+  const browserTickAtRef = useRef(0);
+  /** browser tick 이 최신 설정·기록을 보도록 ref 로 넘긴다(주기 재설정 없이) */
+  const configRef = useRef(config);
+  const runtimeRef = useRef(runtime);
+  configRef.current = config;
+  runtimeRef.current = runtime;
 
   const supported = autoTradeSupported();
+  /** 지금 자동매매가 실제로 도는 환경 — native / browser / none */
+  const platform: AutoTradePlatform = autoTradePlatform();
   /**
    * 실제 거래 모드 — 저장된 키가 기준이다. `config.mode` 는 사용자가 고른 희망값일 뿐이고,
    * 모의투자 키로 실거래를 고르거나 실거래 키로 모의투자를 고르면 라벨과 다른 주문이 나간다.
@@ -277,7 +298,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
 
   const testConnection = useCallback(async () => {
     if (!supported) {
-      setError(`브라우저에서는 실제 계좌 연결을 시험할 수 없습니다. COTA 안드로이드 앱(v${AUTOTRADE_MIN_APK}+)에서 사용하세요.`);
+      setError('이 환경에서는 실제 계좌 연결을 시험할 수 없습니다 — https 주소로 열거나 COTA 안드로이드 앱을 사용하세요.');
       return null;
     }
     setBusy('test');
@@ -313,7 +334,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   const saveKeys = useCallback(
     async (input: { apiKey: string; secret: string; passphrase: string; demo: boolean }) => {
       if (!supported) {
-        setError(`브라우저에서는 키를 저장할 수 없습니다. COTA 안드로이드 앱(v${AUTOTRADE_MIN_APK}+)에서 연결하세요.`);
+        setError('이 환경에서는 키를 저장할 수 없습니다 — https 주소로 열거나 COTA 안드로이드 앱에서 연결하세요.');
         return false;
       }
       if (!input.apiKey.trim() || !input.secret.trim() || !input.passphrase.trim()) {
@@ -334,7 +355,9 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
       log({
         at: Date.now(),
         level: 'info',
-        text: `API 키 저장 완료 (${input.demo ? '모의투자' : '실거래'}) — 키는 기기 안에만 저장됩니다.`,
+        text: `API 키 저장 완료 (${input.demo ? '모의투자' : '실거래'}) — 키는 ${
+          platform === 'browser' ? '이 브라우저에만' : '기기 안에만'
+        } 저장됩니다.`,
       });
       // 새 키 = 새 계좌 → 옛 계좌의 기준선은 버리고, 연결 확인에서 새 잔고로 다시 잡는다.
       setRuntime((prev) => ({ ...prev, dayStartEquity: null }));
@@ -359,7 +382,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   }, [config.enabled, log]);
 
   const refreshPositions = useCallback(async () => {
-    if (!supported || !keys.hasKeys) return [];
+    if (!keys.hasKeys) return [];
     const res = await okxPositions();
     if (res.ok) {
       setPositions(res.positions);
@@ -392,7 +415,8 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   ]);
 
   const openPositions = native?.openPositions ?? positions.length;
-  const running = supported ? native?.running === true : config.enabled;
+  /** 브라우저는 네이티브 상태가 없다 — 설정이 켜져 있고 키가 있으면 이 탭이 감시 중이다 */
+  const running = platform === 'native' ? native?.running === true : platform === 'browser' ? config.enabled && keys.hasKeys : config.enabled;
   /** 보유 중인 종목 — 같은 종목에 또 들어가면 수량이 겹쳐 리스크가 2배가 된다 */
   const openSymbols = useMemo(() => positions.map((p) => p.symbol), [positions]);
   /**
@@ -455,7 +479,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
           cooldown,
           plan,
           now,
-          hasKeys: keys.hasKeys || !supported,
+          hasKeys: keys.hasKeys,
         });
         decisions.push({ signal, decision });
         if (decision.allowed) {
@@ -617,7 +641,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     setBusy('reset');
     setError(null);
     try {
-      if (supported && keys.hasKeys) {
+      if (platform === 'native' && keys.hasKeys) {
         const res = await autoTradeResetDailyLimit();
         if (res?.ok) {
           const equity = Number(res.dayStartEquity ?? res.equity ?? 0);
@@ -648,7 +672,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
         setError(message);
         return { ok: false, message };
       }
-      // 브라우저 — 실제 계좌가 없으므로 화면에 있는 모의 잔고를 기준으로 맞춘다.
+      // 브라우저·모의 환경 — 지금 화면의 계좌 잔고(없으면 모의 잔고)를 기준으로 맞춘다.
       const equity = account?.equity ?? null;
       const plan = planDailyReset(equity, now);
       if (!plan.ok) {
@@ -658,7 +682,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
       }
       setRuntime((prev) => applyDailyReset(prev, now, equity, 'web'));
       setLastRefreshAt(now);
-      return { ok: true, message: `오늘 손실 한도를 화면 잔고 ${fmtUsdt(equity)} 기준으로 초기화했습니다.` };
+      return { ok: true, message: `오늘 손실 한도를 지금 잔고 ${fmtUsdt(equity)} 기준으로 초기화했습니다.` };
     } catch (e) {
       const message = e instanceof Error ? e.message : '손실 한도를 초기화하지 못했습니다.';
       setError(message);
@@ -666,7 +690,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     } finally {
       setBusy(null);
     }
-  }, [account?.equity, applyNative, keys.hasKeys, supported]);
+  }, [account?.equity, applyNative, keys.hasKeys, platform]);
 
   const start = useCallback(async () => {
     if (!keys.hasKeys && supported) {
@@ -688,40 +712,51 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     setRuntime((prev) => rollDay({ ...prev, dayStartEquity: prev.dayStartEquity ?? equity }, Date.now(), equity));
     if (supported) {
       const { plans } = buildPlans(signals, Date.now(), next);
-      const status = await autoTradeStart(next, plans, exitSignals);
-      applyNative(status);
-      if (!status || status.error) {
-        setError(status?.error ?? '감시 서비스를 시작하지 못했습니다.');
-        return false;
+      if (platform === 'native') {
+        const status = await autoTradeStart(next, plans, exitSignals);
+        applyNative(status);
+        if (!status || status.error) {
+          setError(status?.error ?? '감시 서비스를 시작하지 못했습니다.');
+          return false;
+        }
+        log({
+          at: Date.now(),
+          level: 'info',
+          text: `자동매매 시작 — ${mode === 'live' ? '실거래' : '모의투자'} · 감시 ${plans.length}건 · ${next.intervalSec}초 주기`,
+        });
+      } else if (platform === 'browser') {
+        // 브라우저 — 이 탭이 감시 엔진을 돌린다(아래 effect). 시작 즉시 한 번 돈다.
+        log({
+          at: Date.now(),
+          level: 'info',
+          text: `자동매매 시작 — ${mode === 'live' ? '실거래' : '모의투자'} · 감시 ${plans.length}건 · ${next.intervalSec}초 주기 · 이 브라우저 탭이 열려 있는 동안만 돕니다`,
+        });
+      } else {
+        log({
+          at: Date.now(),
+          level: 'info',
+          text: `모의 시뮬레이션 모드로 켰습니다 — 이 환경에서는 실제 주문을 넣을 수 없습니다. COTA 안드로이드 앱(v${AUTOTRADE_MIN_APK}+)이나 https 주소의 웹에서 키를 연결하세요.`,
+        });
+        simulate(next);
       }
-      log({
-        at: Date.now(),
-        level: 'info',
-        text: `자동매매 시작 — ${mode === 'live' ? '실거래' : '모의투자'} · 감시 ${plans.length}건 · ${next.intervalSec}초 주기`,
-      });
     } else {
-      log({
-        at: Date.now(),
-        level: 'info',
-        text: `모의 시뮬레이션 모드로 켰습니다(브라우저). 앱(APK v${AUTOTRADE_MIN_APK}+)에서는 24시간 감시가 실제로 돌아갑니다.`,
-      });
       simulate(next);
     }
     return true;
-  }, [account?.equity, applyNative, buildPlans, config, exitSignals, keys.hasKeys, log, signals, simulate, supported, tradeMode]);
+  }, [account?.equity, applyNative, buildPlans, config, exitSignals, keys.hasKeys, log, platform, signals, simulate, supported, tradeMode]);
 
   const stop = useCallback(
     async (reason = '사용자가 자동매매를 껐습니다.') => {
       const next = { ...config, enabled: false };
       setConfig(next);
-      if (supported) {
+      if (platform === 'native') {
         const status = await autoTradeStop();
         applyNative(status ?? { running: false });
+        setNative((prev) => ({ ...(prev ?? {}), running: false }));
       }
-      setNative((prev) => (supported ? { ...(prev ?? {}), running: false } : null));
       log({ at: Date.now(), level: 'info', text: reason });
     },
-    [applyNative, config, log, supported],
+    [applyNative, config, log, platform],
   );
 
   /* ---------------- 원클릭 주문 ---------------- */
@@ -753,7 +788,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
         dailyLocked: daily.locked,
         plan,
         now: Date.now(),
-        hasKeys: keys.hasKeys || !supported,
+        hasKeys: keys.hasKeys,
         manual: true,
       });
       if (!decision.allowed) {
@@ -764,13 +799,13 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
           symbol: signal.symbol,
           side: signal.side,
         });
-        return { ok: false, simulated: !supported, message: decision.reason };
+        return { ok: false, simulated: false, message: decision.reason };
       }
 
       if (!supported) {
         const text = `[모의 체결] ${signal.base} ${signal.side === 'long' ? '롱' : '숏'} ${plan.qty} @ ${signal.entry} · 리스크 ${fmtUsdt(plan.riskUsd)}`;
         setRuntime((prev) => markTraded(pushLog(prev, { at: Date.now(), level: 'fill', text, symbol: signal.symbol, side: signal.side }), signalKeyOf(signal)));
-        return { ok: true, simulated: true, message: `모의 체결로 기록했습니다. 실제 주문은 앱(v${AUTOTRADE_MIN_APK}+)에서만 나갑니다.` };
+        return { ok: true, simulated: true, message: '모의 체결로 기록했습니다. 이 환경에서는 실제 주문을 넣을 수 없습니다.' };
       }
 
       const params: PlaceOrderParams = buildOrderParams({
@@ -816,10 +851,9 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     [account?.posMode, accountBase.available, accountBase.seed, config, contractBySymbol, daily.locked, keys.hasKeys, leverageFor, log, openPositions, openSymbols, refreshPositions, runtime.tradedKeys, specFor, supported, tradeMode.mode],
   );
 
-  /** 보유 포지션 청산 — 방향·축소 규칙은 네이티브가 계좌 모드(헤지/단방향)에 맞춰 만든다. */
+  /** 보유 포지션 청산 — 방향·축소 규칙은 주문 계층(네이티브·브라우저)이 계좌 모드에 맞춰 만든다. */
   const closePosition = useCallback(
     async (pos: OkxPosition): Promise<QuickOrderResult> => {
-      if (!supported) return { ok: false, simulated: false, message: '앱(APK)에서만 포지션을 청산할 수 있습니다.' };
       if (!keys.hasKeys) return { ok: false, simulated: false, message: 'API 키가 연결되지 않았습니다.' };
       if (!(pos.total > 0)) return { ok: false, simulated: false, message: '청산할 수량이 없습니다.' };
       const place = contractBySymbol.get(pos.symbol)?.volumePlace;
@@ -855,7 +889,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
       void refreshPositions();
       return { ok: true, simulated: false, message: '청산 주문을 넣었습니다.' };
     },
-    [account?.posMode, contractBySymbol, keys.hasKeys, log, refreshPositions, supported, tradeMode.mode],
+    [account?.posMode, contractBySymbol, keys.hasKeys, log, refreshPositions, tradeMode.mode],
   );
 
   /* ---------------- 부팅 · 주기 동기화 ---------------- */
@@ -1059,6 +1093,80 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signals, config, config.enabled, config.autoEntry, supported, paused]);
 
+  /* ---------------- 브라우저 감시 엔진 ---------------- */
+
+  /**
+   * 🌐 브라우저 자동매매 주기 — 탭이 열려 있는 동안 `intervalSec` 마다 실제 계좌로 한 주기를 돌린다.
+   *  · 앱(APK)의 `AutoTradeService` 와 같은 순서(잔고 → 손실 한도 → 조기 손익 → 반익절 → 진입).
+   *  · 탭이 숨겨져 있으면 브라우저가 타이머를 끊으므로 주기를 건너뛴다(앱은 24시간 돈다).
+   *  · 주기가 겹치지 않게 `browserTickGuard` 로 막는다.
+   */
+  useEffect(() => {
+    if (platform !== 'browser' || !config.enabled || !keys.hasKeys || paused) return;
+    let alive = true;
+    const run = async () => {
+      if (browserTickGuard.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      // 시그널·설정이 자주 바뀌면 effect 가 다시 걸린다 — 거래소를 10초에 한 번만 두드린다.
+      if (Date.now() - browserTickAtRef.current < 10_000) return;
+      browserTickAtRef.current = Date.now();
+      browserTickGuard.current = true;
+      try {
+        const current = configRef.current;
+        const res = await browserAutoTradeTick(
+          {
+            config: current,
+            plans: armedRef.current,
+            exitSignals,
+            tradedKeys: runtimeRef.current.tradedKeys,
+            dayStartEquity: runtimeRef.current.dayStartEquity ?? null,
+            demo: keys.demo,
+          },
+          {
+            log: (entry) => log(entry),
+            markTraded: (key) => setRuntime((prev) => markTraded(prev, key)),
+            onState: (state) => setBrowserPartialDone([...state.partialTpDone]),
+          },
+        );
+        if (!alive || !res) return;
+        setBrowserTickAt(Date.now());
+        if (res.accountOk) {
+          setAccount({
+            ok: true,
+            demo: keys.demo,
+            equity: res.equity,
+            available: res.available,
+            unrealizedPL: res.unrealizedPL,
+            posMode: res.posMode,
+            accountMode: 'okx',
+          });
+          setLastRefreshAt(Date.now());
+        }
+        setPositions(res.positions);
+        setRuntime((prev) => ({ ...prev, openPositions: res.openPositions }));
+        // 1일 손실 한도에 닿으면 앱과 마찬가지로 스스로 끈다(웹 effect 도 같이 멈춘다).
+        if (res.daily.locked && res.daily.limitUsd > 0 && configRef.current.dailyLossPct > 0) {
+          setConfig((prev) => (prev.enabled ? { ...prev, enabled: false } : prev));
+        }
+        if (res.error) setError(res.error);
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : '브라우저 감시 중 오류');
+      } finally {
+        browserTickGuard.current = false;
+      }
+    };
+    void run();
+    const id = window.setInterval(() => void run(), Math.max(30, config.intervalSec) * 1000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      browserTickGuard.current = false;
+    };
+    // exitSignals 는 40건으로 제한된 요약이라 값이 바뀜에 따라 재구독해도 타이머 비용이 없다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platform, config.enabled, config.intervalSec, keys.hasKeys, keys.demo, paused, exitSignals]);
+
+
   /** 하루 손실 한도에 닿으면 자동으로 잠근다. */
   useEffect(() => {
     if (!config.enabled || !daily.locked || config.dailyLossPct <= 0) return;
@@ -1074,6 +1182,8 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
 
   return {
     supported,
+    /** 지금 자동매매가 실제로 도는 환경 — native(APK) / browser(탭) / none(모의만) */
+    platform,
     bridgeMissing,
     config,
     /** 실제 주문이 나가는 모드(키 기준) */
@@ -1102,6 +1212,9 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     lastRefreshAt,
     liveRefresh,
     setLiveRefresh,
+    /** 브라우저 감시의 마지막 주기 시각·반익절 완료 목록 (네이티브 상태가 없을 때 화면이 읽는다) */
+    browserTickAt,
+    partialTpDone: browserPartialDone,
     patchConfig: (patch: Partial<AutoTradeConfig>) => setConfig((prev) => normalizeConfig({ ...prev, ...patch })),
     /** 설정 탭 1회 리스크 저장 → 자동매매 리스크 동기화 */
     setRiskPct,

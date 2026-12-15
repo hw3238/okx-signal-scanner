@@ -30,9 +30,9 @@ function usd(value: number, signed = false): string {
 }
 
 export function PositionTower({ state, onConnectAccount }: Props) {
-  const { positions, loading, error, at, reload, native } = useOkxPositions(true, 8);
-  /** 네이티브가 아니면 처음부터 미리보기 — UI·조작감을 바로 확인할 수 있게. */
-  const [preview, setPreview] = useState(!native);
+  const { positions, loading, error, at, reload, connected } = useOkxPositions(true, 8);
+  /** 계좌가 연결되지 않았으면 미리보기 — UI·조작감을 바로 확인할 수 있게. */
+  const [preview, setPreview] = useState(!connected);
   const [sim, setSim] = useState<TowerPosition[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -239,12 +239,14 @@ export function PositionTower({ state, onConnectAccount }: Props) {
           >
             <i aria-hidden /> {preview ? '시뮬레이션 프리뷰 ON' : '시뮬레이션 프리뷰'}
           </button>
-          {native && !preview && (
+          {connected && !preview && (
             <button type="button" className="okx-refresh" onClick={() => void reload()} disabled={loading}>
               <RefreshIcon size={13} /> {loading ? '갱신 중' : at ? '실시간 8초' : '조회'}
             </button>
           )}
-          {!native && <span className="pos-native-note">앱(APK)에서만 실제 계좌에 연결됩니다</span>}
+          {!connected && (
+            <span className="pos-native-note">메뉴 → OKX 자동매매에서 API 키를 연결하면 실제 포지션이 보입니다</span>
+          )}
         </div>
       </section>
 
@@ -363,8 +365,9 @@ export function PositionTower({ state, onConnectAccount }: Props) {
       )}
 
       <div className="feed-note">
-        포지션·SL/TP 는 OKX 계정 API(앱 네이티브 서명)에서 8초마다 읽습니다. 반익절·본절·청산 주문은 앱에서만
-        실행되며, 시뮬레이션 프리뷰에서는 실제 주문이 나가지 않습니다.
+        포지션·SL/TP 는 OKX 계정 API 에서 8초마다 읽습니다(앱은 네이티브 서명 · 브라우저는 Web Crypto 서명).
+        반익절·본절·청산 주문은 앱과 키가 연결된 브라우저에서 실행되며, 시뮬레이션 프리뷰에서는 실제 주문이
+        나가지 않습니다.
         {at > 0 && !preview && ` · ${new Date(at).toLocaleTimeString('ko-KR', { hour12: false, timeZone: 'Asia/Seoul' })} 갱신`}
         {preview && ' · 미리보기 가격은 실제 시세를 기준으로 흔든 값입니다.'}
       </div>
