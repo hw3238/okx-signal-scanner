@@ -108,6 +108,8 @@ interface OkxState {
   ticker: string;
   candles: string[][];
   failCodes: Record<string, string>;
+  /** 경로 접두사 → 응답 JSON 원문(최상위 code="1" 안에 data[0].sCode 가 오는 실제 OKX 응답 모사) */
+  failBodies: Record<string, unknown>;
 }
 
 function defaultState(): OkxState {
@@ -138,6 +140,7 @@ function defaultState(): OkxState {
     ticker: '61100',
     candles: [],
     failCodes: {},
+    failBodies: {},
   };
 }
 
@@ -155,6 +158,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const headers = (init?.headers ?? {}) as Record<string, string>;
   const body = typeof init?.body === 'string' ? init.body : '';
   calls.push({ method, path, headers, body });
+
+  const failBody = Object.entries(okx.failBodies).find(([prefix]) => path.startsWith(prefix))?.[1];
+  if (failBody !== undefined) {
+    return {
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify(failBody),
+    } as unknown as Response;
+  }
 
   const failCode = Object.entries(okx.failCodes).find(([prefix]) => path.startsWith(prefix))?.[1];
   if (failCode) {
@@ -374,6 +386,95 @@ console.log('\n— 5) 진입 주문');
     leverage: 5,
   });
   check('증거금 부족(51008) → 한글 사유', insufficient.ok === false && /가용 증거금이 부족합니다/.test(insufficient.error ?? ''), insufficient.error ?? '');
+
+  // OKX v5 실제 응답 — 최상위 code="1"·msg="All operations failed", 진짜 사유는 data[0].sCode·sMsg
+  resetMock({
+    ticker: '61100',
+    failBodies: {
+      '/api/v5/trade/order': {
+        code: '1',
+        msg: 'All operations failed',
+        data: [{ sCode: '51008', sMsg: 'Insufficient USDT margin in account' }],
+      },
+    },
+  });
+  const nestedInsufficient = await placeOrder(KEYS, {
+    symbol: 'BTCUSDT',
+    productType: 'USDT-FUTURES',
+    marginMode: 'cross',
+    marginCoin: 'USDT',
+    size: '0.5',
+    side: 'buy',
+    orderType: 'market',
+    clientOid: 'cotaNested1',
+    leverage: 5,
+  });
+  check(
+    'code=1 · data[0].sCode=51008 → 실제 사유(증거금 부족)를 코드·원문과 함께 표시',
+    nestedInsufficient.ok === false &&
+      nestedInsufficient.code === '51008' &&
+      /가용 증거금이 부족합니다/.test(nestedInsufficient.error ?? '') &&
+      /Insufficient USDT margin in account/.test(nestedInsufficient.error ?? '') &&
+      !/All operations failed/.test(nestedInsufficient.error ?? ''),
+    nestedInsufficient.error ?? '',
+  );
+
+  resetMock({
+    ticker: '61100',
+    failBodies: {
+      '/api/v5/trade/order': {
+        code: '1',
+        msg: 'All operations failed',
+        data: [{ sCode: '51603', sMsg: 'Client order ID already exists' }],
+      },
+    },
+  });
+  const nestedDuplicate = await placeOrder(KEYS, {
+    symbol: 'BTCUSDT',
+    productType: 'USDT-FUTURES',
+    marginMode: 'cross',
+    marginCoin: 'USDT',
+    size: '0.5',
+    side: 'buy',
+    orderType: 'market',
+    clientOid: 'cotaDup1',
+    leverage: 5,
+  });
+  check(
+    'code=1 · data[0].sCode=51603 → 이미 접수된 주문으로 성공 처리(중복 전송 없음)',
+    nestedDuplicate.ok === true && nestedDuplicate.orderId === '',
+    JSON.stringify(nestedDuplicate),
+  );
+  check(
+    '51603 은 주문 POST 를 한 번만 보낸다(재시도 없음)',
+    calls.filter((c) => c.path.split('?')[0] === ('/api/v5/trade/order')).length === 1,
+    `${calls.filter((c) => c.path.split('?')[0] === ('/api/v5/trade/order')).length}건`,
+  );
+
+  resetMock({
+    ticker: '61100',
+    failBodies: {
+      '/api/v5/trade/order': { code: '1', msg: 'All operations failed', data: [{ sCode: '0' }] },
+    },
+  });
+  const nestedNoSCode = await placeOrder(KEYS, {
+    symbol: 'BTCUSDT',
+    productType: 'USDT-FUTURES',
+    marginMode: 'cross',
+    marginCoin: 'USDT',
+    size: '0.5',
+    side: 'buy',
+    orderType: 'market',
+    clientOid: 'cotaNoSCode1',
+    leverage: 5,
+  });
+  check(
+    'code=1 · data[0].sCode 가 0/없음 → 종전처럼 최상위 code·msg 유지',
+    nestedNoSCode.ok === false &&
+      nestedNoSCode.code === '1' &&
+      /All operations failed/.test(nestedNoSCode.error ?? ''),
+    nestedNoSCode.error ?? '',
+  );
 
   resetMock({ ticker: '61100' });
   const badTp = await placeOrder(KEYS, {
@@ -691,6 +792,19 @@ console.log('\n— 10) 오류 문구');
   const err = new OkxApiError('51001', 'Instrument ID does not exist');
   check('OkxApiError.symbolGone', err.symbolGone() === true);
   check('OkxApiError.friendly 는 한글', /OKX에 없는 종목/.test(err.friendly()), err.friendly());
+  check('51004 → 최대 포지션 한도', /최대 포지션 수량/.test(formatOkxErrorKo('51004_1101', '')));
+  check('51006 → 허용 가격 범위', /허용 가격 범위/.test(formatOkxErrorKo('51006', '')));
+  check('51015 → instId·instType 불일치', /상품 유형/.test(formatOkxErrorKo('51015', '')));
+  check('51024 → 거래 계정 동결·제한', /동결·제한/.test(formatOkxErrorKo('51024', '')));
+  check('51116 → 가격 허용 상한 초과', /허용 상한/.test(formatOkxErrorKo('51116', '')));
+  check('51155 → 지역 규제 제한', /규제 제한/.test(formatOkxErrorKo('51155', '')));
+  check('51277 → TP 트리거 가격 범위', /TP\(익절\) 트리거/.test(formatOkxErrorKo('51277', '')));
+  const subCode = formatOkxErrorKo('51008_1000', 'Insufficient margin');
+  check(
+    '51008_1000 하위 코드 → 상위 코드 한글 안내 + 원래 하위 코드 표기',
+    /^가용 증거금이 부족합니다/.test(subCode) && /51008_1000/.test(subCode),
+    subCode,
+  );
 }
 
 console.log(`\n브라우저 OKX 연결 검증: ${pass}/${pass + fails.length} 통과`);

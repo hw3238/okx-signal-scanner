@@ -128,7 +128,20 @@ async function requestOnce(
     throw new OkxApiError(`http-${res.status}`, `OKX 응답을 읽을 수 없습니다 (HTTP ${res.status})`);
   }
   const code = String(json.code ?? '');
-  if (code !== '0') throw new OkxApiError(code, String(json.msg ?? ''));
+  if (code !== '0') {
+    // OKX v5 는 주문 거절 시 최상위 code="1"·msg="All operations failed" 만 주고,
+    // 진짜 사유(sCode·sMsg — 예: 51008·51020·51603·59000)는 data[0] 안에 담는다.
+    // 여기서 sCode 를 꺼내 던져야 화면에 실제 사유가 보이고, 중복 주문(51603)·종목 폐지(51001)
+    // 같은 분기에도 닿는다. sCode 가 없거나 '0' 이면 종전처럼 최상위 code·msg 를 쓴다.
+    const rows = Array.isArray(json.data) ? (json.data as Array<Record<string, unknown> | null>) : [];
+    const errItem = rows.find((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const sCode = String(item.sCode ?? '');
+      return sCode !== '' && sCode !== '0';
+    });
+    if (errItem) throw new OkxApiError(String(errItem.sCode), String(errItem.sMsg ?? json.msg ?? ''));
+    throw new OkxApiError(code, String(json.msg ?? ''));
+  }
   return Array.isArray(json.data) ? (json.data as unknown[]) : [];
 }
 

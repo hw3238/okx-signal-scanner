@@ -24,13 +24,20 @@ const TABLE: Record<string, ErrorInfo> = {
   '50103': { text: 'IP 화이트리스트에 이 기기가 없습니다. OKX API 설정의 IP 제한을 확인해 주세요.' },
   '51000': { text: '주문 파라미터가 OKX 규칙과 맞지 않습니다.' },
   '51001': { text: 'OKX에 없는 종목입니다(상장폐지·티커 변경). 감시 목록에서 제외합니다.' },
+  '51004': { text: '현재 레버리지에서 허용되는 최대 포지션 수량을 넘었습니다. 레버리지나 수량을 줄여 주세요.' },
+  '51006': { text: '주문 가격이 OKX 허용 가격 범위(최대 매수가·최소 매도가)를 벗어났습니다.' },
   '51008': { text: '가용 증거금이 부족합니다. 수량을 줄이거나 이체 후 다시 시도해 주세요.' },
   '51010': { text: '레버리지가 이미 같은 값입니다.' },
+  '51015': { text: '종목(instId)과 상품 유형(instType)이 맞지 않습니다.' },
   '51020': { text: '주문 수량이 OKX 최소 단위보다 작습니다.' },
+  '51024': { text: '거래 계정이 동결·제한되어 주문할 수 없습니다. OKX 계정 상태를 확인해 주세요.' },
+  '51116': { text: '주문 가격 또는 트리거 가격이 OKX 허용 상한을 넘었습니다.' },
   '51121': { text: '주문 수량이 OKX 최소 단위보다 작습니다.' },
   '51131': { text: '증거금이 부족해 주문을 받을 수 없습니다.' },
+  '51155': { text: '거주 지역의 규제 제한으로 이 종목은 거래할 수 없습니다.' },
   '51169': { text: '청산할 포지션이 없습니다(이미 닫힘).' },
   '51171': { text: '청산할 포지션이 없습니다(이미 닫힘).' },
+  '51277': { text: 'TP(익절) 트리거 가격은 최신 체결가보다 높을 수 없습니다.' },
   '51603': { text: '같은 주문 번호로 이미 접수된 주문입니다(중복 전송 방지).' },
   '50011': { text: 'OKX 요청 한도를 넘었습니다. 잠시 뒤 자동으로 다시 시도합니다.' },
   '50013': { text: 'OKX 요청 한도를 넘었습니다. 잠시 뒤 자동으로 다시 시도합니다.' },
@@ -60,7 +67,9 @@ function fromMessage(raw: string): string {
 export function formatOkxErrorKo(code: string | null | undefined, rawMessage?: string | null): string {
   const key = (code ?? '').trim();
   const raw = (rawMessage ?? '').trim();
-  const hit = TABLE[key];
+  // OKX 는 같은 오류를 `51008_1000` 처럼 하위 코드로 세분하기도 한다 — 상위 코드 안내를 찾는다.
+  const baseKey = key.includes('_') ? key.split('_')[0] : '';
+  const hit = TABLE[key] ?? (baseKey ? TABLE[baseKey] : undefined);
   if (hit) return raw ? `${hit.text} (${key} · ${raw})` : `${hit.text} (${key})`;
   const guess = fromMessage(raw);
   if (guess) return key ? `${guess} (${key} · ${raw})` : `${guess} (${raw})`;
