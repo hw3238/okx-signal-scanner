@@ -71,6 +71,7 @@ import {
   okxKeyState,
   okxPlaceOrder,
   okxPositions,
+  okxPreflight,
   okxSaveKeys,
   okxTestConnection,
   onAutoTradeEvent,
@@ -79,6 +80,7 @@ import {
   type OkxAccount,
   type OkxKeyState,
   type OkxPosition,
+  type OkxPreflight,
 } from '../lib/native';
 import { AUTOTRADE_MIN_APK } from '../lib/update';
 
@@ -182,6 +184,8 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
   const [browserTickAt, setBrowserTickAt] = useState(0);
   /** 브라우저 감시가 이미 반익절을 마친 포지션 키 — 화면 배지 */
   const [browserPartialDone, setBrowserPartialDone] = useState<string[]>([]);
+  /** 주문 전 계좌 점검 결과 — 시작 전·문제 발생 시 갱신되는 진단 카드 */
+  const [preflight, setPreflight] = useState<OkxPreflight | null>(null);
   /** 중복 요청 방지 — 12초 주기와 포그라운드 복귀가 겹쳐도 한 번만 조회한다 */
   const refreshGuard = useRef({ busy: false, round: 0 });
   /** 브라우저 감시 주기 — 이전 주기가 끝나기 전에 다음 주기를 시작하지 않는다 */
@@ -330,6 +334,30 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     }
     return res;
   }, [log, supported]);
+
+  /**
+   * 🔎 주문 전 계좌 점검 — 화면의 `지금 점검` 버튼과 자동매매 시작이 부른다.
+   *  · 읽기 전용(시각·설정·잔고·펀딩)만 보낸다. 주문·이체는 하지 않는다.
+   */
+  const runPreflight = useCallback(async (): Promise<OkxPreflight | null> => {
+    if (!supported || !keys.hasKeys) {
+      setError('API 키를 연결하면 계좌를 점검할 수 있습니다.');
+      return null;
+    }
+    setBusy('preflight');
+    try {
+      const res = await okxPreflight();
+      if (!res) {
+        setError('이 환경에서는 계좌 점검을 할 수 없습니다.');
+        return null;
+      }
+      setPreflight(res);
+      log({ at: Date.now(), level: res.blocking ? 'block' : 'info', text: `계좌 점검 — ${res.summary}` });
+      return res;
+    } finally {
+      setBusy(null);
+    }
+  }, [keys.hasKeys, log, supported]);
 
   const saveKeys = useCallback(
     async (input: { apiKey: string; secret: string; passphrase: string; demo: boolean }) => {
@@ -699,6 +727,22 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     }
     // 실제 주문이 나가는 모드는 **키**가 정한다 — 실거래 키를 모의투자로 착각한 채 켜지지 않게 한다.
     const mode = tradeMode.mode;
+    /*
+     * 🔎 시작 전 계좌 점검(브라우저) — 시각 차이·권한·포지션 모드·거래/펀딩 잔고를 먼저 본다.
+     *  · 치명적 문제(시각 30초 초과·거래 권한 없음·거래 계좌 USDT 0)면 **주문이 100% 실패**하므로
+     *    켜지 않고 이유를 보여 준다. 경고(IP 제한·포트폴리오 마진 등)는 알리고 그대로 진행한다.
+     */
+    if (supported && keys.hasKeys && platform === 'browser') {
+      const pre = await okxPreflight();
+      if (pre) {
+        setPreflight(pre);
+        log({ at: Date.now(), level: pre.blocking ? 'block' : 'info', text: `계좌 점검 — ${pre.summary}` });
+        if (pre.blocking) {
+          setError(pre.summary);
+          return false;
+        }
+      }
+    }
     if (mode === 'live' && supported) {
       // 실거래는 이 한 번의 확인 없이는 시작되지 않는다.
       const ok = window.confirm(
@@ -1130,6 +1174,7 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
         );
         if (!alive || !res) return;
         setBrowserTickAt(Date.now());
+        if (res.preflight) setPreflight(res.preflight);
         if (res.accountOk) {
           setAccount({
             ok: true,
@@ -1215,6 +1260,9 @@ export function useAutoTrade({ signals, contracts, leverageFor, paused = false, 
     /** 브라우저 감시의 마지막 주기 시각·반익절 완료 목록 (네이티브 상태가 없을 때 화면이 읽는다) */
     browserTickAt,
     partialTpDone: browserPartialDone,
+    /** 🔎 주문 전 계좌 점검 결과·실행 — 시작 전 문제와 51008 의 원인(펀딩 계좌·시각·권한)을 보여준다 */
+    preflight,
+    runPreflight,
     patchConfig: (patch: Partial<AutoTradeConfig>) => setConfig((prev) => normalizeConfig({ ...prev, ...patch })),
     /** 설정 탭 1회 리스크 저장 → 자동매매 리스크 동기화 */
     setRiskPct,

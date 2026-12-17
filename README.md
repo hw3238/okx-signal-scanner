@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.1.4 (versionCode 6) |
+| 버전 | 1.1.5 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,29 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.1.5 — OKX 공식 규격 대조 + 주문 전 계좌 점검
+
+OKX 공식 스킬(`okx-cex-trade`·`okx-cex-portfolio`·`okx-cex-market`)의 규격과 `src/api/okxPrivate.ts`,
+`src/lib/okxErrors.ts`, `src/lib/browserAutoTrade.ts`, `src/hooks/useAutoTrade.ts` 를 항목별로 대조해 고쳤다.
+사파리에서 `1 · All operations failed` 로만 보이던 주문 거절의 원인을 화면에서 먼저 진단하는 것이 목적이다.
+
+- **주문 전 계좌 점검(pre-flight)** — `accountPreflight()` + `① OKX API 연결` 카드의 `🔎 주문 전 계좌 점검` 패널.
+  읽기 전용 4회(시각·설정·잔고·펀딩)로 ①기기 시각 vs OKX 서버(30초 초과면 50102) ②키 권한 `perm`(read_only면 50120)
+  ③포지션 모드(헤지/단방향 — posSide 규칙) ④IP 화이트리스트(50110) ⑤거래 계좌 USDT vs 펀딩 계좌 USDT(51008)
+  ⑥계정 등급(포트폴리오 마진은 교차 레버리지 조정 불가)을 확인한다. 치명 항목이 있으면 자동매매 시작을 막고 이유를 보여준다.
+- **51008 진단** — 가용 증거금 부족이면 펀딩 계좌 USDT를 읽어 `펀딩 계좌에 USDT $X → OKX 앱 → 자산 → 이체(펀딩→거래)`
+  안내를 오류 문장에 붙인다. 거래 계좌가 0이면 연결 확인 줄 아래에 별도 경고도 띄운다.
+- **posSide·tdMode 규칙** — 호출부가 모드를 모르면 `accountConfig()` 를 읽어 **헤지면 posSide**를 붙이고
+  단방향이면 싣지 않는다(51000 예방). `reduceOnly` 는 단방향 전용 — 헤지 본절 SL 폴백에서 제거했다(51000/51333).
+- **오류 코드 정정(공식 표)** — 50103(KEY 헤더 없음)·50105(Passphrase)·50110(IP)·51010(계좌 모드)의 뜻을 바로잡고
+  50101·50102·50119·50120·50122·50123·51016·51039·51603 등을 추가. **51603(Order does not exist)을 중복 접수로 오인해
+  성공 처리하던 버그**를 고쳐 51016·51011·50071(중복)과 구분한다. fetch 실패(사파리 `Load failed`)는 `network` 한글 안내로 바꾼다.
+- **수량·종목 가드** — 계약 스펙에 `maxMktSz`·`state` 를 추가해 최대 시장가 수량(51005)과 거래 정지 종목(51022)을
+  POST 전에 막는다. 최소 수량 비교는 epsilon 처리, 포트폴리오 마진 계좌는 `set-leverage` 생략(51039).
+
+검증: `check:okx-browser` 142/142(새 12항목 포함) · `check:autotrade` 388/388 · `check:okx` 138/138 ·
+`okx-browser-e2e` 43/43 · `autotrade-e2e` 189/189 · `settings-e2e` 31/31 · `check:native` 20/20 · `npm run build`.
 
 ### v1.1.4 — 진입 증거금 모드를 교차(cross)로 전환
 

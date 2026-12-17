@@ -16,11 +16,13 @@
 import { createHmac } from 'node:crypto';
 import {
   OkxApiError,
+  accountPreflight,
   breakevenTrigger,
   candlesClosed,
   closePosition,
   contractLimits,
   contractsText,
+  fundingUsdt,
   lastPrice,
   moveStopToBreakeven,
   pendingTpslOrders,
@@ -107,6 +109,10 @@ interface OkxState {
   instruments: Record<string, unknown>;
   ticker: string;
   candles: string[][];
+  /** 펀딩 계좌 잔고(/api/v5/asset/balances) */
+  funding: Array<Record<string, unknown>>;
+  /** OKX 서버 시각에 더할 오차(ms). +면 기기 시계가 그만큼 빠르다 */
+  serverSkewMs: number;
   failCodes: Record<string, string>;
   /** 경로 접두사 → 응답 JSON 원문(최상위 code="1" 안에 data[0].sCode 가 오는 실제 OKX 응답 모사) */
   failBodies: Record<string, unknown>;
@@ -135,10 +141,13 @@ function defaultState(): OkxState {
       minSz: '1',
       tickSz: '0.1',
       lever: '100',
+      maxMktSz: '1000',
       state: 'live',
     },
     ticker: '61100',
     candles: [],
+    funding: [],
+    serverSkewMs: 0,
     failCodes: {},
     failBodies: {},
   };
@@ -181,6 +190,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     ({ status: 200, ok: true, text: async () => envelope(data) }) as unknown as Response;
 
   if (parsed.pathname === '/api/v5/public/instruments') return reply([okx.instruments]);
+  if (parsed.pathname === '/api/v5/public/time') return reply([{ ts: String(Date.now() - okx.serverSkewMs) }]);
+  if (parsed.pathname === '/api/v5/asset/balances') return reply(okx.funding);
   if (parsed.pathname === '/api/v5/market/ticker') return reply([{ last: okx.ticker }]);
   if (parsed.pathname === '/api/v5/market/candles') return reply(okx.candles);
   if (parsed.pathname === '/api/v5/account/config') return reply([okx.accountConfig]);
@@ -425,7 +436,7 @@ console.log('\n— 5) 진입 주문');
       '/api/v5/trade/order': {
         code: '1',
         msg: 'All operations failed',
-        data: [{ sCode: '51603', sMsg: 'Client order ID already exists' }],
+        data: [{ sCode: '51016', sMsg: 'Client order ID already exists' }],
       },
     },
   });
@@ -441,14 +452,43 @@ console.log('\n— 5) 진입 주문');
     leverage: 5,
   });
   check(
-    'code=1 · data[0].sCode=51603 → 이미 접수된 주문으로 성공 처리(중복 전송 없음)',
+    'code=1 · data[0].sCode=51016(공식: clOrdId 중복) → 이미 접수된 주문으로 성공 처리',
     nestedDuplicate.ok === true && nestedDuplicate.orderId === '',
     JSON.stringify(nestedDuplicate),
   );
   check(
-    '51603 은 주문 POST 를 한 번만 보낸다(재시도 없음)',
+    '51016 은 주문 POST 를 한 번만 보낸다(재시도 없음)',
     calls.filter((c) => c.path.split('?')[0] === ('/api/v5/trade/order')).length === 1,
     `${calls.filter((c) => c.path.split('?')[0] === ('/api/v5/trade/order')).length}건`,
+  );
+
+  // 51603 은 공식 표에서 "Order does not exist" — 접수가 확인되지 않은 상태다.
+  // 이전 판은 이 코드를 중복 접수로 보고 성공 처리해 **실제로는 안 들어간 주문을 성공으로 표시**했다.
+  resetMock({
+    ticker: '61100',
+    failBodies: {
+      '/api/v5/trade/order': {
+        code: '1',
+        msg: 'All operations failed',
+        data: [{ sCode: '51603', sMsg: 'Order does not exist' }],
+      },
+    },
+  });
+  const notFound = await placeOrder(KEYS, {
+    symbol: 'BTCUSDT',
+    productType: 'USDT-FUTURES',
+    marginMode: 'cross',
+    marginCoin: 'USDT',
+    size: '0.5',
+    side: 'buy',
+    orderType: 'market',
+    clientOid: 'cotaNotFound1',
+    leverage: 5,
+  });
+  check(
+    '51603(공식: 주문 없음) → 성공으로 둔갑하지 않고 실패 + 확인 안내',
+    notFound.ok === false && /찾지 못했습니다/.test(notFound.error ?? ''),
+    notFound.error ?? '',
   );
 
   resetMock({
@@ -788,7 +828,13 @@ console.log('\n— 10) 오류 문구');
 {
   check('no-keys', /API 키가 연결되지 않았습니다/.test(formatOkxErrorKo('no-keys', '')));
   check('51001 → 종목 없음', /OKX에 없는 종목/.test(formatOkxErrorKo('51001', '')));
-  check('50103 → IP 화이트리스트', /IP 화이트리스트/.test(formatOkxErrorKo('50103', 'IP not in whitelist')));
+  check('50103 → OK-ACCESS-KEY 헤더 없음(공식 표)', /OK-ACCESS-KEY/.test(formatOkxErrorKo('50103', '')));
+  check('50110 → IP 화이트리스트(공식 표)', /IP 화이트리스트/.test(formatOkxErrorKo('50110', 'Your IP is not in whitelist')));
+  check('50105 → Passphrase 불일치(공식 표)', /Passphrase/.test(formatOkxErrorKo('50105', 'Invalid OK-ACCESS-PASSPHRASE')));
+  check('50101 → 모의/실거래 환경 불일치', /모의투자/.test(formatOkxErrorKo('50101', 'APIKey does not match current environment')));
+  check('50102 → 기기 시각', /시각/.test(formatOkxErrorKo('50102', 'Timestamp request expired')));
+  check('50120 → 키 권한', /권한/.test(formatOkxErrorKo('50120', 'This API key does not have permission')));
+  check('51039 → PM 교차 레버리지 조정 불가', /포트폴리오/.test(formatOkxErrorKo('51039', '')));
   const err = new OkxApiError('51001', 'Instrument ID does not exist');
   check('OkxApiError.symbolGone', err.symbolGone() === true);
   check('OkxApiError.friendly 는 한글', /OKX에 없는 종목/.test(err.friendly()), err.friendly());
@@ -805,6 +851,204 @@ console.log('\n— 10) 오류 문구');
     /^가용 증거금이 부족합니다/.test(subCode) && /51008_1000/.test(subCode),
     subCode,
   );
+}
+
+/* ================================================================== *
+ * 11) 주문 전 계좌 점검 — OKX 공식 항목(시각·권한·모드·IP·거래/펀딩·등급)
+ * ================================================================== */
+console.log('\n— 11) 주문 전 계좌 점검(pre-flight)');
+{
+  const cfgOk = { posMode: 'net_mode', acctLv: '3', perm: 'read_only,trade', ip: '' };
+
+  resetMock({ accountConfig: cfgOk, funding: [{ ccy: 'USDT', bal: '0', availBal: '0' }] });
+  const pre = await accountPreflight(KEYS);
+  check('점검 — 거래 계좌 USDT = USDT availEq', Math.abs(pre.tradingUsdt - 900.5) < 1e-9, String(pre.tradingUsdt));
+  check(
+    '점검 — 포지션 모드·계정 등급·키 권한 파싱',
+    pre.posMode === 'one_way_mode' && pre.acctLvLabel === '다통화 증거금' && pre.canTrade === true,
+    `${pre.posMode}/${pre.acctLvLabel}/${pre.perm}`,
+  );
+  check('점검 — 차단 없음 · 요약이 준비 완료', pre.blocking === false && /주문 준비 완료/.test(pre.summary), pre.summary);
+  check(
+    '점검 — 시각·권한·모드·잔고 항목이 ok',
+    ['time', 'perm', 'mode', 'trading'].every((id) => pre.checks.some((c) => c.id === id && c.level === 'ok')),
+    pre.checks.map((c) => `${c.id}:${c.level}`).join(' '),
+  );
+  check('점검 — 읽기 전용(주문·이체 POST 없음)', !calls.some((c) => c.method === 'POST'), `${calls.length}건`);
+  check('점검 — 펀딩 계좌 조회는 /api/v5/asset/balances', calls.some((c) => c.path.startsWith('/api/v5/asset/balances')));
+
+  resetMock({
+    balance: { totalEq: '0', adjEq: '0', upl: '0', details: [] },
+    funding: [{ ccy: 'USDT', bal: '52.1' }],
+    accountConfig: cfgOk,
+  });
+  const preFunding = await accountPreflight(KEYS);
+  check(
+    '거래 계좌 0 · 펀딩 $52.1 → 차단 + 이체 안내',
+    preFunding.blocking === true && /펀딩 계좌 USDT \$52.1/.test(preFunding.summary) && /이체/.test(preFunding.summary),
+    preFunding.summary,
+  );
+  check('펀딩 잔고 파싱(bal)', Math.abs(preFunding.fundingUsdt - 52.1) < 1e-9, String(preFunding.fundingUsdt));
+
+  resetMock({ accountConfig: { ...cfgOk, perm: 'read_only' } });
+  const preRead = await accountPreflight(KEYS);
+  check(
+    'read_only 키 → 차단(거래 권한 없음)',
+    preRead.blocking === true && preRead.checks.some((c) => c.id === 'perm' && c.level === 'fail'),
+    preRead.summary,
+  );
+
+  resetMock({ serverSkewMs: 45_000 });
+  const preSkew = await accountPreflight(KEYS);
+  check(
+    '기기 시각 45초 빠름 → 50102 예방 차단',
+    preSkew.blocking === true && /45초/.test(preSkew.summary) && /50102/.test(preSkew.summary),
+    preSkew.summary,
+  );
+
+  resetMock({ accountConfig: { ...cfgOk, ip: '1.2.3.4' } });
+  const preIp = await accountPreflight(KEYS);
+  check(
+    'IP 제한 → 경고(차단 아님)',
+    preIp.blocking === false && preIp.checks.some((c) => c.id === 'ip' && c.level === 'warn'),
+    preIp.summary,
+  );
+
+  resetMock({ accountConfig: { ...cfgOk, acctLv: '4' } });
+  const prePm = await accountPreflight(KEYS);
+  check('포트폴리오 마진 계좌 → 경고', prePm.checks.some((c) => c.id === 'acct' && c.level === 'warn'), prePm.summary);
+
+  resetMock({ failCodes: { '/api/v5/account/config': '50113' } });
+  const preBad = await accountPreflight(KEYS);
+  check('키 오류 → 차단 · 한글 사유', preBad.blocking === true && /서명/.test(preBad.summary), preBad.summary);
+}
+
+/* ================================================================== *
+ * 12) 주문 규격 대조 — tdMode · posSide · lotSz/minSz · maxMktSz · reduceOnly
+ * ================================================================== */
+console.log('\n— 12) 주문 규격 대조(OKX 공식)');
+{
+  const bodyOf = (p: string): Record<string, any> => {
+    const c = calls.find((x) => x.path.split('?')[0] === p);
+    return c ? JSON.parse(c.body) : {};
+  };
+  const base = {
+    symbol: 'BTCUSDT',
+    productType: 'USDT-FUTURES' as const,
+    marginMode: 'cross' as const,
+    marginCoin: 'USDT' as const,
+    size: '0.5',
+    orderType: 'market' as const,
+    leverage: 5,
+  };
+  const cfgHedge = { posMode: 'long_short_mode', acctLv: '3', perm: 'trade', ip: '' };
+
+  // ① 호출부가 모드를 모르는 헤지 계좌 — 설정을 읽어 posSide(long/short)를 붙인다(51000 예방)
+  resetMock({ ticker: '61100', accountConfig: cfgHedge });
+  await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaHedgeAuto' });
+  const autoHedge = bodyOf('/api/v5/trade/order');
+  check('모드 미지정 + 헤지 계좌 → posSide=long 자동 부착', autoHedge.posSide === 'long' && autoHedge.reduceOnly === undefined, JSON.stringify({ posSide: autoHedge.posSide, reduceOnly: autoHedge.reduceOnly }));
+
+  // ①-b 헤지 + TP/SL → attachAlgoOrds 안에도 posSide
+  resetMock({ ticker: '61100', accountConfig: cfgHedge });
+  await placeOrder(KEYS, {
+    ...base,
+    side: 'buy',
+    clientOid: 'cotaHedgeTpsl',
+    presetStopSurplusPrice: '67000',
+    presetStopLossPrice: '57950',
+  });
+  const hedgeTpsl = bodyOf('/api/v5/trade/order');
+  check(
+    '헤지 TP/SL → attachAlgoOrds[0].posSide=long',
+    hedgeTpsl.attachAlgoOrds?.[0]?.posSide === 'long',
+    JSON.stringify(hedgeTpsl.attachAlgoOrds),
+  );
+
+  // ② 단방향 계좌 — posSide 를 보내지 않는다
+  resetMock({ ticker: '61100', accountConfig: { posMode: 'net_mode', acctLv: '2', perm: 'trade', ip: '' } });
+  await placeOrder(KEYS, { ...base, side: 'sell', clientOid: 'cotaNet1' });
+  const netBody = bodyOf('/api/v5/trade/order');
+  check('단방향 계좌 → posSide 없음 · tdMode=cross', netBody.posSide === undefined && netBody.tdMode === 'cross', JSON.stringify({ posSide: netBody.posSide, tdMode: netBody.tdMode }));
+
+  // ③ 거래 정지 종목 — POST 전에 막는다
+  resetMock({ instruments: { ...defaultState().instruments, state: 'suspend' } });
+  const suspended = await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaSusp1' });
+  check(
+    'state=suspend → guard:state · 주문 POST 없음',
+    suspended.ok === false && suspended.code === 'guard:state' && !calls.some((c) => c.path.split('?')[0] === '/api/v5/trade/order'),
+    suspended.error ?? '',
+  );
+
+  // ④ maxMktSz(시장가 최대 계약 수) 초과 — 51005 를 미리 막는다
+  resetMock({ instruments: { ...defaultState().instruments, maxMktSz: '10' } });
+  const tooBig = await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaMax1' });
+  check('maxMktSz(10계약) 초과 → guard:max', tooBig.ok === false && tooBig.code === 'guard:max', tooBig.error ?? '');
+
+  // ⑤ 51008 — 자금이 펀딩 계좌에 있으면 이체 안내를 붙인다
+  resetMock({ failCodes: { '/api/v5/trade/order': '51008' }, funding: [{ ccy: 'USDT', bal: '30' }] });
+  const insufFunding = await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaFund1' });
+  check(
+    '51008 + 펀딩 잔고 → "펀딩 계좌 USDT $30 · 이체" 안내',
+    insufFunding.ok === false && /펀딩 계좌에 USDT \$30/.test(insufFunding.error ?? '') && /이체/.test(insufFunding.error ?? ''),
+    insufFunding.error ?? '',
+  );
+
+  // ⑥ 51008 이지만 펀딩도 0 — 엉뚱한 이체 안내를 붙이지 않는다
+  resetMock({ failCodes: { '/api/v5/trade/order': '51008' }, funding: [{ ccy: 'USDT', bal: '0' }] });
+  const insufEmpty = await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaFund2' });
+  check('51008 + 펀딩 0 → 금액 이체 안내 없음', insufEmpty.ok === false && !/펀딩 계좌에 USDT \$/.test(insufEmpty.error ?? ''), insufEmpty.error ?? '');
+
+  // ⑦ 청산도 모드를 모르면 계좌 설정을 읽어 posSide 로 닫는다
+  resetMock({ positions: [{ instId: 'BTC-USDT-SWAP', pos: '5', posSide: 'long', mgnMode: 'cross' }], accountConfig: cfgHedge });
+  await closePosition(KEYS, { symbol: 'BTCUSDT', holdSide: 'long', size: '0.05', clientOid: 'closeHedge' });
+  const closeBody = bodyOf('/api/v5/trade/order');
+  check(
+    '청산 — 모드 미지정이어도 헤지면 posSide=long · reduceOnly 없음',
+    closeBody.posSide === 'long' && closeBody.reduceOnly === undefined,
+    JSON.stringify({ posSide: closeBody.posSide, reduceOnly: closeBody.reduceOnly }),
+  );
+
+  // ⑧ 본절 SL 폴백(헤지) — reduceOnly 를 붙이면 51000/51333 이다
+  resetMock({
+    rows: {
+      'algo-oco': [{ algoId: 'H1', instId: 'BTC-USDT-SWAP', posSide: 'long', slTriggerPx: '57950', sz: '5' }],
+      'algo-conditional': [],
+    },
+    amend: { sCode: '51000', sMsg: 'amend rejected' },
+    positions: [{ instId: 'BTC-USDT-SWAP', pos: '5', posSide: 'long', mgnMode: 'cross' }],
+    accountConfig: cfgHedge,
+  });
+  await moveStopToBreakeven(KEYS, { symbol: 'BTCUSDT', holdSide: 'long', entry: 61000, holdMode: 'hedge_mode' });
+  const hedgeAlgo = bodyOf('/api/v5/trade/order-algo');
+  check(
+    '헤지 본절 SL 폴백 → posSide=long · reduceOnly 금지',
+    hedgeAlgo.posSide === 'long' && hedgeAlgo.reduceOnly === undefined,
+    JSON.stringify({ posSide: hedgeAlgo.posSide, reduceOnly: hedgeAlgo.reduceOnly }),
+  );
+
+  // ⑨ 포트폴리오 마진 — 교차 레버리지 조정은 51039. 아예 보내지 않는다
+  resetMock({ ticker: '61100', accountConfig: { posMode: 'net_mode', acctLv: '4', perm: 'trade', ip: '' } });
+  await placeOrder(KEYS, { ...base, side: 'buy', clientOid: 'cotaPm1' });
+  check(
+    '포트폴리오 마진 → set-leverage 생략(51039 예방)',
+    !calls.some((c) => c.path.split('?')[0] === '/api/v5/account/set-leverage'),
+    calls.map((c) => c.path.split('?')[0]).join(' '),
+  );
+
+  // ⑩ 네트워크 실패(사파리 "Load failed") — 영문 예외 대신 한글 안내
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError('Load failed');
+  }) as typeof fetch;
+  const netFail = await testConnection(KEYS);
+  globalThis.fetch = realFetch;
+  check(
+    'fetch 실패 → 한글 네트워크 안내(network)',
+    netFail.ok === false && netFail.code === 'network' && /연결하지 못했습니다/.test(netFail.error ?? ''),
+    netFail.error ?? '',
+  );
+  resetMock();
 }
 
 console.log(`\n브라우저 OKX 연결 검증: ${pass}/${pass + fails.length} 통과`);

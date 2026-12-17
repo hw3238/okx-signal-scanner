@@ -33,6 +33,7 @@ import { AVAILABLE_MARGIN_RATIO } from './account';
 import type { OkxPosition } from './native';
 import {
   accountConfig,
+  accountPreflight,
   candlesClosed,
   closePosition,
   contractLimits,
@@ -44,6 +45,7 @@ import {
   testConnection,
   type OkxContractLimits,
   type OkxKeySetInput,
+  type OkxPreflight,
 } from '../api/okxPrivate';
 
 export const BROWSER_AUTOTRADE_STATE_KEY = 'cota.okx.autotrade.state.v1';
@@ -180,6 +182,8 @@ export interface BrowserTickResult {
   entered: number;
   closed: string[];
   partialDone: string[];
+  /** 계좌에 문제가 보였을 때(잔고 0·조회 실패) 한 번 돌린 주문 전 점검 결과 */
+  preflight?: OkxPreflight;
   error?: string;
 }
 
@@ -313,6 +317,21 @@ export async function runBrowserTick(
     /* 포지션 모드를 못 읽으면 단방향으로 시도 */
   }
   result.posMode = posMode;
+
+  /*
+   * 주문이 안 되는 이유를 **한 번** 구체적으로 알려 준다 — 51008 의 가장 흔한 원인은
+   * "자금이 펀딩 계좌에 있음"이고, 사파리에서 모든 주문이 실패하는 흔한 원인은 기기 시각(50102)이다.
+   *  · 잔고 조회가 실패했거나 가용 USDT 가 0 일 때만 4회 읽기 점검을 돌린다(평상시 비용 없음).
+   */
+  if (!result.accountOk || available <= 0) {
+    try {
+      const pre = await accountPreflight(keys);
+      result.preflight = pre;
+      logOnce('preflight', `계좌 점검 — ${pre.summary}`);
+    } catch {
+      /* 점검 자체가 실패해도 감시는 계속한다 */
+    }
+  }
 
   let held: OkxPosition[] = [];
   let positionsOk = false;

@@ -83,6 +83,7 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
     tradeMode,
     lastRefreshAt,
     liveRefresh,
+    preflight,
   } = api;
   /** 브라우저(웹 배포본)인가 — 탭이 열려 있는 동안 직접 주문한다 */
   const isBrowser = api.platform === 'browser';
@@ -318,6 +319,11 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
         )}
         <div className="auto-hero-foot">
           <span>마지막 확인 {fmtClock(native?.lastTickAt ?? api.browserTickAt ?? runtime.logs[0]?.at ?? 0)}</span>
+          {preflight && (
+            <span className={preflight.blocking ? 'down' : ''} data-auto-preflight-chip>
+              점검 {preflight.blocking ? '⛔ 주문 불가' : '✓ 준비 완료'}
+            </span>
+          )}
           <span data-auto-seed>
             {seed > 0
               ? `감시 ${native?.armed ?? api.armedPlans.length}건 · 계좌 기준 ${fmtUsdt(seed)}`
@@ -444,6 +450,74 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
                   : `✕ ${account.error ?? '키를 확인해 주세요.'}`}
               </div>
             )}
+
+            {account?.ok && (account.available ?? 0) <= 0 && (account.fundingUsdt ?? 0) > 0 && (
+              <div className="auto-note danger" data-auto-funding-hint>
+                <b>거래 계좌 USDT가 0입니다 — 펀딩 계좌에 {fmtUsdt(account.fundingUsdt)} 있습니다</b>
+                <p>
+                  OKX 앱 → 자산 → 이체(펀딩 → 거래)로 옮기면 바로 주문할 수 있습니다. 자동매매·선물 주문은
+                  거래(unified) 계좌의 USDT만 증거금으로 씁니다.
+                </p>
+              </div>
+            )}
+
+            {/* 🔎 주문 전 계좌 점검 — 주문이 거절되는 이유를 미리 보여준다 */}
+            <div className="auto-preflight" data-auto-preflight>
+              <div className="auto-preflight-head">
+                <b>🔎 주문 전 계좌 점검</b>
+                <button
+                  type="button"
+                  className="auto-mini"
+                  onClick={() => void api.runPreflight()}
+                  disabled={busy === 'preflight'}
+                  aria-label="주문 전 계좌 점검 실행"
+                  data-auto-preflight-run
+                >
+                  {busy === 'preflight' ? '점검 중…' : '지금 점검'}
+                </button>
+              </div>
+              {preflight ? (
+                <>
+                  <p
+                    className={`auto-preflight-summary ${preflight.blocking ? 'bad' : 'ok'}`}
+                    data-auto-preflight-summary
+                    aria-live="polite"
+                  >
+                    {preflight.summary}
+                  </p>
+                  <ul className="auto-preflight-checks">
+                    {preflight.checks.map((c) => (
+                      <li key={c.id} className={c.level} data-preflight-check={c.id}>
+                        <span className="auto-preflight-mark" aria-hidden="true">
+                          {c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '✕'}
+                        </span>
+                        <span>{c.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="auto-preflight-meta">
+                    <span>
+                      거래 계좌 <b>{fmtUsdt(preflight.tradingUsdt)}</b>
+                    </span>
+                    <span>
+                      펀딩 계좌 <b>{preflight.fundingUsdt >= 0 ? fmtUsdt(preflight.fundingUsdt) : '—'}</b>
+                    </span>
+                    <span>
+                      계정 <b>{preflight.acctLvLabel}</b>
+                    </span>
+                    <span>
+                      권한 <b translate="no">{preflight.perm || '—'}</b>
+                    </span>
+                    <em>{fmtClock(preflight.at)} 점검</em>
+                  </div>
+                </>
+              ) : (
+                <p className="auto-preflight-idle">
+                  자동매매를 켜기 전에 기기 시각·키 권한·프지션 모드·거래/펀딩 잔고를 읽기 전용으로 확인합니다.
+                  51008(증거금 부족)이나 50102(시각 차이)로 주문이 거절될 상태라면 여기서 먼저 드러납니다.
+                </p>
+              )}
+            </div>
           </div>
         ) : (
           <div className="auto-key-form">

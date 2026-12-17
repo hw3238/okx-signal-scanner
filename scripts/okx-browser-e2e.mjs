@@ -90,7 +90,9 @@ async function installOkxRoutes(ctx, state) {
     const send = (data, code = '0') =>
       route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ code, msg: code === '0' ? '' : 'mock error', data }) });
 
-    if (path === '/api/v5/account/config') return send([{ posMode: 'net_mode', acctLv: '2' }]);
+    if (path === '/api/v5/public/time') return send([{ ts: String(Date.now()) }]);
+    if (path === '/api/v5/asset/balances') return send([{ ccy: 'USDT', bal: '0', availBal: '0' }]);
+    if (path === '/api/v5/account/config') return send([{ posMode: 'net_mode', acctLv: '2', perm: 'read_only,trade', ip: '' }]);
     if (path === '/api/v5/account/balance')
       return send([{ totalEq: String(state.equity), adjEq: String(state.equity), upl: '4.2', details: [{ ccy: 'USDT', eq: String(state.equity), availEq: String(state.available) }] }]);
     if (path === '/api/v5/account/positions') return send(state.positions);
@@ -329,6 +331,20 @@ const overflow = (page) =>
   const account = await text(page, '[data-auto-account]');
   check(/✓ 모의투자 연결/.test(account) && /100,000|\$100,000/.test(account), '연결 테스트 — 잔고 표시', account.slice(0, 80));
   check(/OKX 통합계정/.test(account), '계정 종류 표기(OKX 통합계정)', account.slice(-24));
+
+  // 🔎 주문 전 계좌 점검 — 시각·권한·포지션 모드·IP·거래/펀딩 잔고를 읽기 전용으로 확인
+  await page.locator('[data-auto-preflight-run]').click();
+  await page.waitForTimeout(1000);
+  const preSummary = await text(page, '[data-auto-preflight-summary]');
+  check(/주문 준비 완료/.test(preSummary), '🔎 계좌 점검 — 준비 완료 요약', preSummary.slice(0, 90));
+  const checkCount = await page.locator('[data-preflight-check]').count();
+  check(checkCount >= 5, '🔎 계좌 점검 — 항목 5개 이상', `${checkCount}개`);
+  check((await page.locator('[data-preflight-check="trading"]').count()) === 1, '🔎 계좌 점검 — 거래 계좌 USDT 항목');
+  const preText = await text(page, '[data-auto-preflight]');
+  check(/거래 계좌/.test(preText) && /펀딩 계좌/.test(preText) && /계정/.test(preText), '🔎 계좌 점검 — 거래/펀딩/등급 표시', preText.slice(-100));
+  check(/단방향\(net\)/.test(preText), '🔎 계좌 점검 — 포지션 모드 표기', preText.slice(0, 90));
+  await page.locator('[data-auto-preflight]').screenshot({ path: `${OUT}/61-okx-preflight.png` }).catch(() => {});
+  check(errors.length === 0, '🔎 계좌 점검 콘솔 에러 0건', errors.slice(0, 2).join(' | '));
 
   // ③ 지금 포지션 — 새로고침으로 즉시 조회
   await page.locator('[data-auto-positions] .auto-mini').first().click();

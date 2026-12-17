@@ -1,8 +1,8 @@
 {
   "versionCode": 6,
-  "versionName": "1.1.4",
+  "versionName": "1.1.5",
   "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
   "web": "https://hw3238.github.io/okx-signal-scanner/",
-  "notes": "OKX — 진입 증거금 모드를 교차(cross)로 전환: 자동매매·원클릭 주문·레버리지 설정의 격리(isolated) 고정을 교차로 바꾸고, 교차에서는 posSide 를 보내지 않음. 반익절·청산·본절 SL 은 대상 포지션의 실제 mgnMode 를 따라 교차 포지션이 거절되지 않음",
-  "version": "1.1.4"
+  "notes": "OKX 공식 규격 대조 + 주문 전 계좌 점검: ①주문 전에 기기 시각(50102)·키 권한(50120)·포지션 모드(posSide·51000)·IP 제한(50110)·거래/펀딩 계좌 USDT(51008)·계정 등급을 읽기 전용으로 확인하는 패널 추가 ②51008이면 펀딩 계좌 잔고를 읽어 \"이체(펀딩→거래)\" 안내를 사유에 붙임 ③헤지 계좌에서 모드를 몰라도 계좌 설정을 읽어 posSide를 붙임(51000 예방) ④51603(주문 없음)을 중복 접수로 오인하던 것을 바로잡고 51016(중복)·50071로 교체 ⑤51003·50105·50110·51010 오류 안내를 공식 표대로 정정 ⑥시장가 최대 수량(maxMktSz)·종목 상태(suspend) 사전 차단 ⑦포트폴리오 마진 계좌의 교차 레버리지 설정 생략",
+  "version": "1.1.5"
 }

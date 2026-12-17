@@ -24,7 +24,12 @@ import type {
   OkxPartialTpResult,
   OkxPosition,
 } from '../lib/native';
-import { formatOkxErrorKo } from '../lib/okxErrors';
+import {
+  formatOkxErrorKo,
+  isDuplicateOrderCode,
+  isInsufficientError,
+  isPositionModeError,
+} from '../lib/okxErrors';
 import {
   OKX_BASE,
   okxClOrdId,
@@ -117,9 +122,19 @@ async function requestOnce(
   // 모의투자 — 시스템 계정(Demo)에서 만든 키에만 유효하다
   if (k.demo) headers['x-simulated-trading'] = '1';
 
-  const res = await gated(() =>
-    fetch(`${OKX_BASE}${path}`, { method, headers, body: bodyText ? bodyText : undefined }),
-  );
+  let res: Response;
+  try {
+    res = await gated(() =>
+      fetch(`${OKX_BASE}${path}`, { method, headers, body: bodyText ? bodyText : undefined }),
+    );
+  } catch {
+    // fetch 자체가 실패한 경우(오프라인·CORS·광고차단·사파리 "Load failed")는 HTTP 코드가 없다.
+    // 그대로 두면 화면에 "Failed to fetch" 만 남아 원인을 알 수 없으므로 한글 코드로 바꾼다.
+    throw new OkxApiError(
+      'network',
+      'OKX에 연결하지 못했습니다(네트워크·CORS). https 주소로 열었는지, VPN·광고차단이 OKX 요청을 막고 있지 않은지 확인해 주세요.',
+    );
+  }
   const text = await res.text();
   let json: { code?: unknown; msg?: unknown; data?: unknown };
   try {
@@ -170,7 +185,12 @@ export async function okxPrivateRequest(
 async function publicGet<T = Record<string, unknown>>(path: string): Promise<T[]> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const res = await gated(() => fetch(`${OKX_BASE}${path}`, { headers: { accept: 'application/json' } }));
+      let res: Response;
+      try {
+        res = await gated(() => fetch(`${OKX_BASE}${path}`, { headers: { accept: 'application/json' } }));
+      } catch {
+        throw new OkxApiError('network', 'OKX 공개 시세에 연결하지 못했습니다(네트워크·CORS).');
+      }
       const text = await res.text();
       let json: { code?: unknown; msg?: unknown; data?: unknown };
       try {
@@ -209,6 +229,10 @@ export interface OkxContractLimits {
   /** 코인 수량 소수 자리(lotSz × ctVal) */
   volumePlace: number;
   maxLever: number;
+  /** 시장가 1회 최대 계약 수(maxMktSz) — 넘으면 OKX 가 51005 로 거절한다 */
+  maxMktSz: number;
+  /** 종목 상태(live·suspend·preopen 등) — live 가 아니면 주문할 수 없다 */
+  state: string;
 }
 
 const LIMITS_TTL_MS = 30 * 60_000;
@@ -222,6 +246,7 @@ const limitsFailedAt = new Map<string, number>();
 const quoteCache = new Map<string, { at: number; price: number }>();
 const candleCache = new Map<string, { at: number; rows: ClosedCandle[] }>();
 const configCache = new Map<string, { at: number; config: OkxAccountConfig }>();
+const fundingCache = new Map<string, { at: number; usdt: number }>();
 
 /** 테스트·키 교체 시 캐시 비우기 */
 export function resetOkxPrivateCache(): void {
@@ -230,6 +255,7 @@ export function resetOkxPrivateCache(): void {
   quoteCache.clear();
   candleCache.clear();
   configCache.clear();
+  fundingCache.clear();
 }
 
 /** `0.00010` → { decimals: 5, step: 10 } — 네이티브 `OkxApi.tickOf` 와 같은 규칙 */
@@ -293,6 +319,8 @@ export async function contractLimits(symbol: string): Promise<OkxContractLimits 
       priceEndStep: tick.step,
       volumePlace: decimalsOf(lotSz * ctVal),
       maxLever: Number(row.lever) > 0 ? Math.round(Number(row.lever)) : 0,
+      maxMktSz: Number(row.maxMktSz) > 0 ? Number(row.maxMktSz) : 0,
+      state: String(row.state ?? '').toLowerCase(),
     };
     limitsCache.set(raw, { at: now, limits });
     limitsFailedAt.delete(raw);
@@ -403,9 +431,23 @@ export interface OkxAccountConfig {
   holdMode: 'hedge_mode' | 'one_way_mode';
   /** 계정 등급(1 단순 · 2 단일통화 · 3 다통화 · 4 포트폴리오) */
   acctLv: string;
+  /** 이 API 키의 권한 — `read_only` / `trade` / `withdraw` 를 쉼표로 (OKX account/config 의 `perm`) */
+  perm: string;
+  /** 키에 묶인 IP 대역(없으면 "") — 브라우저 IP가 다르면 50110 */
+  ip: string;
+  /** 자동차입 여부 */
+  autoLoan: boolean;
 }
 
-/** 계좌 설정(포지션 모드·계정 등급) — 5분 캐시. 주문·청산의 posSide 판단 기준. */
+/** 계정 등급 표기 — 주문 가능 범위를 사용자가 바로 알아보게 */
+export const ACCT_LEVEL_LABEL: Record<string, string> = {
+  '1': '단순(Spot)',
+  '2': '단일통화 증거금',
+  '3': '다통화 증거금',
+  '4': '포트폴리오 마진',
+};
+
+/** 계좌 설정(포지션 모드·계정 등급·키 권한) — 5분 캐시. 주문·청산의 posSide 판단 기준. */
 export async function accountConfig(keys: OkxKeySetInput): Promise<OkxAccountConfig> {
   const k = assertKeys(keys);
   const id = `${k.apiKey}|${k.demo}`;
@@ -419,9 +461,80 @@ export async function accountConfig(keys: OkxKeySetInput): Promise<OkxAccountCon
     posMode,
     holdMode: posMode === 'long_short_mode' ? 'hedge_mode' : 'one_way_mode',
     acctLv: String(row.acctLv ?? ''),
+    perm: String(row.perm ?? ''),
+    ip: String(row.ip ?? ''),
+    autoLoan: String((row as Record<string, unknown>).autoLoan ?? '').toLowerCase() === 'true',
   };
   configCache.set(id, { at: now, config });
   return config;
+}
+
+/**
+ * 주문·청산의 `posSide` 를 보낼지 — **OKX 공식 규칙**.
+ *  · 롱숏(헤지) 모드: 선물 주문에 posSide(long/short)가 **필수**다. 빠지면 51000.
+ *  · 단방향(net) 모드: posSide 를 보내지 않는다(보내도 net 만 유효).
+ *  · 호출부가 모드를 모르면(null) **계좌 설정을 직접 읽는다** — 이전에는 모르면 단방향으로 가정해
+ *    헤지 계좌에서 모든 주문이 51000 으로 거절될 수 있었다.
+ */
+export async function resolveHedge(keys: OkxKeySetInput, requested?: string | null): Promise<boolean> {
+  const mode = String(requested ?? '').toLowerCase();
+  if (mode.includes('hedge')) return true;
+  if (mode.includes('one_way') || mode.includes('oneway') || mode.includes('net')) return false;
+  try {
+    return (await accountConfig(keys)).holdMode === 'hedge_mode';
+  } catch {
+    return false;
+  }
+}
+
+/** 펀딩 계좌의 USDT 잔고(원화 환산 없이 코인 수량) — 실패하면 -1(모름) */
+export async function fundingUsdt(keys: OkxKeySetInput): Promise<number> {
+  const k = assertKeys(keys);
+  const id = `${k.apiKey}|${k.demo}`;
+  const cached = fundingCache.get(id);
+  const now = Date.now();
+  if (cached && now - cached.at < 60_000) return cached.usdt;
+  try {
+    const rows = await okxPrivateRequest(k, 'GET', '/api/v5/asset/balances?ccy=USDT');
+    let usdt = 0;
+    for (const raw of rows) {
+      const row = raw as Record<string, string>;
+      if (String(row.ccy ?? '').toUpperCase() !== 'USDT') continue;
+      usdt = Number(row.bal ?? row.availBal ?? 0) || 0;
+      break;
+    }
+    fundingCache.set(id, { at: now, usdt });
+    return usdt;
+  } catch {
+    return -1;
+  }
+}
+
+/** 주문 실패 사유 뒤에 붙일 **계좌 진단** — 사용자가 바로 다음 행동을 할 수 있게 */
+async function orderHint(keys: OkxKeySetInput, code: string, text: string): Promise<string> {
+  if (isInsufficientError(code)) {
+    // 51008 은 OKX **거래 계좌**의 증거금을 본다. 자금이 펀딩 계좌에 있으면 이체해야 한다.
+    const funding = await fundingUsdt(keys);
+    if (funding > 0) {
+      return `${text} · 펀딩 계좌에 USDT $${plainNum(funding)} 있음 → OKX 앱 → 자산 → 이체(펀딩→거래) 후 다시 시도해 주세요.`;
+    }
+  }
+  if (isPositionModeError(code) || (/^51000$/.test(code) && /posside|position mode/i.test(text))) {
+    const mode = await accountConfig(keys)
+      .then((c) => c.holdMode)
+      .catch(() => null);
+    if (mode) {
+      return `${text} · 지금 계좌는 ${mode === 'hedge_mode' ? '헤지(롱/숏)' : '단방향(net)'} 모드입니다.`;
+    }
+  }
+  return text;
+}
+
+/** 주문 결과의 한글 사유 + 계좌 진단 */
+async function orderFailureHinted(keys: OkxKeySetInput, e: unknown, extra: Partial<OkxOrderResult> = {}): Promise<OkxOrderResult> {
+  const fail = orderFailure(e, extra);
+  if (!fail.code) return fail;
+  return { ...fail, error: await orderHint(keys, fail.code, fail.error ?? '') };
 }
 
 /**
@@ -451,6 +564,9 @@ export async function testConnection(keys: OkxKeySetInput): Promise<OkxAccount> 
     const adjEq = Number(row.adjEq ?? 0) || 0;
     const equity = totalEq > 0 ? totalEq : usdtEq > 0 ? usdtEq : adjEq;
     const upl = Number(row.upl ?? 0) || 0;
+    // 거래 계좌 USDT 가 0 이면 **펀딩 계좌**를 한 번 확인한다 — 51008 의 가장 흔한 원인이다
+    // (OKX 는 자동매매·선물 주문에 거래(unified) 계좌만 쓴다. 펀딩 계좌 자금은 이체가 필요하다).
+    const funding = usdtAvail > 0 ? undefined : await fundingUsdt(k);
     return {
       ok: true,
       demo: k.demo,
@@ -458,12 +574,218 @@ export async function testConnection(keys: OkxKeySetInput): Promise<OkxAccount> 
       available: usdtAvail > 0 ? usdtAvail : Math.max(0, equity),
       unrealizedPL: upl,
       posMode: config.holdMode,
+      acctLv: config.acctLv,
+      perm: config.perm,
+      fundingUsdt: funding != null && funding >= 0 ? funding : undefined,
       accountMode: 'okx',
     };
   } catch (e) {
     const fail = orderFailure(e);
     return { ok: false, demo: k.demo, error: fail.error, code: fail.code };
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 주문 전 계좌 점검(pre-flight)
+ * ------------------------------------------------------------------ */
+
+/** 한 항목의 점검 결과 — `fail` 이 하나라도 있으면 그 상태로는 주문이 거절된다 */
+export interface OkxPreflightCheck {
+  id: string;
+  level: 'ok' | 'warn' | 'fail';
+  text: string;
+}
+
+export interface OkxPreflight {
+  ok: boolean;
+  error?: string;
+  code?: string;
+  demo: boolean;
+  posMode: 'hedge_mode' | 'one_way_mode';
+  acctLv: string;
+  acctLvLabel: string;
+  /** API 키 권한 원문(`read_only,trade`) */
+  perm: string;
+  canTrade: boolean;
+  /** 키에 묶인 IP(없으면 "") */
+  ip: string;
+  /** 거래(unified) 계좌 USDT 가용 */
+  tradingUsdt: number;
+  /** 펀딩 계좌 USDT — 읽지 못하면 -1 */
+  fundingUsdt: number;
+  totalEq: number;
+  available: number;
+  /** 기기 시각 − OKX 서버 시각(ms). +면 기기가 빠르다. 모르면 0 + timeKnown=false */
+  timeSkewMs: number;
+  timeKnown: boolean;
+  checks: OkxPreflightCheck[];
+  /** fail 이 하나라도 있으면 true */
+  blocking: boolean;
+  /** 화면·로그에 쓰는 한 줄 결론 */
+  summary: string;
+  at: number;
+}
+
+/** 화면용 달러 표기 — 천 단위 쉼표, 소수 2자리까지(0.5 USDT 도 보이게) */
+function usdText(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+/**
+ * 주문을 내기 전에 계좌가 **주문 가능한 상태인지** OKX 공식 항목으로 점검한다.
+ *  · 기기 시각(50102) · 키 권한(50120) · 포지션 모드(posSide·51000) · IP 화이트리스트(50110)
+ *  · 거래 계좌 vs 펀딩 계좌 USDT(51008) · 계정 등급(포트폴리오 마진은 레버리지 조정 불가)
+ * 읽기 전용 4회(시각·설정·잔고·펀딩)만 보낸다 — 주문·이체는 하지 않는다.
+ */
+export async function accountPreflight(keys: OkxKeySetInput): Promise<OkxPreflight> {
+  const k = assertKeys(keys);
+  const at = Date.now();
+  const [timeRes, cfgRes, balRes, fundRes] = await Promise.allSettled([
+    publicGet<Record<string, string>>('/api/v5/public/time'),
+    accountConfig(k),
+    okxPrivateRequest(k, 'GET', '/api/v5/account/balance'),
+    fundingUsdt(k),
+  ]);
+
+  const serverTs = timeRes.status === 'fulfilled' ? Number(timeRes.value[0]?.ts ?? 0) || 0 : 0;
+  const timeKnown = serverTs > 0;
+  const skew = timeKnown ? at - serverTs : 0;
+
+  const cfg = cfgRes.status === 'fulfilled' ? cfgRes.value : null;
+  const cfgFail = cfgRes.status === 'rejected' ? orderFailure(cfgRes.reason) : null;
+
+  let totalEq = 0;
+  let tradingUsdt = 0;
+  let available = 0;
+  let balFail: OkxOrderResult | null = null;
+  if (balRes.status === 'fulfilled') {
+    const row = (balRes.value[0] ?? {}) as Record<string, unknown>;
+    totalEq = Number(row.totalEq ?? 0) || 0;
+    const details = Array.isArray(row.details) ? (row.details as Array<Record<string, string>>) : [];
+    for (const d of details) {
+      if (String(d.ccy ?? '').toUpperCase() !== 'USDT') continue;
+      const availEq = Number(d.availEq ?? 0) || 0;
+      const availBal = Number(d.availBal ?? 0) || 0;
+      tradingUsdt = availEq > 0 ? availEq : availBal;
+      break;
+    }
+    available = tradingUsdt > 0 ? tradingUsdt : Math.max(0, totalEq);
+  } else {
+    balFail = orderFailure(balRes.reason);
+  }
+
+  const funding = fundRes.status === 'fulfilled' ? fundRes.value : -1;
+  const perm = cfg?.perm ?? '';
+  const canTrade = /(^|,)\s*trade\s*(,|$)/i.test(perm);
+  const posMode = cfg?.holdMode ?? 'one_way_mode';
+  const acctLv = cfg?.acctLv ?? '';
+  const acctLvLabel = ACCT_LEVEL_LABEL[acctLv] ?? (acctLv ? `등급 ${acctLv}` : '알 수 없음');
+  const checks: OkxPreflightCheck[] = [];
+  const add = (level: OkxPreflightCheck['level'], id: string, text: string) => checks.push({ id, level, text });
+
+  /* ① 기기 시각 — OKX 는 30초 넘게 벌어지면 모든 서명 요청을 50102 로 거절한다 */
+  if (!timeKnown) {
+    add('warn', 'time', 'OKX 서버 시각을 확인하지 못했습니다 — 네트워크가 막혔을 수 있습니다.');
+  } else if (Math.abs(skew) > 20_000) {
+    const sec = Math.round(Math.abs(skew) / 1000);
+    add(
+      'fail',
+      'time',
+      `기기 시각이 OKX보다 ${sec}초 ${skew > 0 ? '빠릅니다' : '느립니다'} — 30초를 넘으면 모든 주문이 50102로 거절됩니다. 기기의 "자동 시간 설정"을 켜 주세요.`,
+    );
+  } else {
+    add('ok', 'time', `기기 시각 OKX와 ${Math.round(Math.abs(skew) / 1000)}초 차이 — 서명 시각 문제 없음.`);
+  }
+
+  /* ② 키 권한 */
+  if (!cfg) {
+    add('fail', 'perm', `계좌 설정을 읽지 못했습니다 — ${cfgFail?.error ?? '키를 확인해 주세요.'}`);
+  } else if (!perm) {
+    add('warn', 'perm', 'API 키 권한(perm)을 읽지 못했습니다 — 연결 테스트로 확인해 주세요.');
+  } else if (!canTrade) {
+    add('fail', 'perm', `API 키에 거래 권한이 없습니다(현재 권한: ${perm}) — OKX에서 "거래" 권한을 켜고 키를 다시 발급해 주세요.`);
+  } else {
+    add('ok', 'perm', `API 키 권한: ${perm} — 거래 권한 있음.`);
+  }
+
+  /* ③ 포지션 모드 — 주문의 posSide 규칙을 좌우한다 */
+  if (cfg) {
+    add(
+      'ok',
+      'mode',
+      posMode === 'hedge_mode'
+        ? '포지션 모드: 헤지(롱/숏) — 주문에 posSide를 붙입니다.'
+        : '포지션 모드: 단방향(net) — posSide 없이 주문합니다.',
+    );
+  }
+
+  /* ④ 계정 등급 — 포트폴리오 마진은 선물 단방향만 + 교차 레버리지 조정 불가 */
+  if (acctLv === '4') {
+    add('warn', 'acct', '포트폴리오 마진 계좌 — 선물은 단방향(net)만 지원하고 교차 레버리지는 조정되지 않습니다(레버리지 설정을 건너뜁니다).');
+  } else if (acctLv) {
+    add('ok', 'acct', `계정 등급: ${acctLvLabel}.`);
+  }
+
+  /* ⑤ IP 화이트리스트 — 브라우저 IP는 바뀔 수 있다 */
+  if (cfg?.ip && cfg.ip.trim()) {
+    add('warn', 'ip', `API 키에 IP 제한이 걸려 있습니다(${cfg.ip}) — 지금 브라우저 IP가 다르면 50110으로 거절됩니다.`);
+  } else if (cfg) {
+    add('ok', 'ip', 'IP 제한 없음 — 어디서든 같은 키로 연결됩니다.');
+  }
+
+  /* ⑥ 거래 계좌 USDT — 선물 주문은 여기서만 증거금을 쓴다 */
+  if (balFail) {
+    add('fail', 'trading', `거래 계좌 잔고를 읽지 못했습니다 — ${balFail.error ?? '연결을 확인해 주세요.'}`);
+  } else if (tradingUsdt > 0) {
+    add('ok', 'trading', `거래 계좌 USDT $${usdText(tradingUsdt)} 사용 가능.`);
+  } else if (funding > 0) {
+    add(
+      'fail',
+      'trading',
+      `거래 계좌 USDT $0 · 펀딩 계좌 USDT $${usdText(funding)} — OKX 앱 → 자산 → 이체(펀딩→거래)로 옮겨야 주문이 됩니다.`,
+    );
+  } else {
+    add('fail', 'trading', '거래 계좌 USDT가 $0 입니다 — OKX에서 입금하거나 펀딩 계좌에서 이체해 주세요.');
+  }
+
+  /* ⑦ 펀딩 계좌 — 자동매매가 쓰지 않는 돈이 얼마인지 */
+  if (funding > 0 && tradingUsdt > 0) {
+    add('warn', 'funding', `펀딩 계좌에 USDT $${usdText(funding)} — 자동매매는 거래 계좌만 씁니다(필요할 때만 이체).`);
+  } else if (funding === 0) {
+    add('ok', 'funding', '펀딩 계좌 USDT 없음 — 이체할 잔돈이 없습니다.');
+  } else if (funding < 0) {
+    add('warn', 'funding', '펀딩 계좌 잔고를 읽지 못했습니다 — 거래 계좌만 확인했습니다.');
+  }
+
+  const blocking = checks.some((c) => c.level === 'fail');
+  const firstFail = checks.find((c) => c.level === 'fail');
+  const summary = blocking
+    ? `주문 불가 — ${firstFail?.text ?? '계좌 점검에서 문제가 발견됐습니다.'}`
+    : `주문 준비 완료 — 거래 계좌 USDT $${usdText(tradingUsdt)} · ${posMode === 'hedge_mode' ? '헤지' : '단방향'} · ${acctLvLabel}`;
+
+  return {
+    ok: !cfgFail && !balFail,
+    error: cfgFail?.error ?? balFail?.error,
+    code: cfgFail?.code ?? balFail?.code,
+    demo: k.demo,
+    posMode,
+    acctLv,
+    acctLvLabel,
+    perm,
+    canTrade,
+    ip: cfg?.ip ?? '',
+    tradingUsdt,
+    fundingUsdt: funding,
+    totalEq,
+    available,
+    timeSkewMs: skew,
+    timeKnown,
+    checks,
+    blocking,
+    summary,
+    at,
+  };
 }
 
 /**
@@ -574,28 +896,56 @@ function leverageBody(symbol: string, leverage: number, holdSide?: string | null
 }
 
 /**
- * 레버리지 설정 — 실패해도 주문을 막지 않는다(이미 같은 배율이면 OKX 가 51010 을 준다).
- *  · 교차(cross)는 방향별 레버리지를 받지 않는다 — `posSide` 를 붙이면 51000 으로 거절하는 계정이 있다.
- *  · 헤지(롱숏) 계좌가 방향을 요구하는 응답(posSide error)이면 그때만 방향을 붙여 한 번 더 시도한다.
+ * 레버리지 설정 — 실패해도 주문을 막지 않는다.
+ *  · 교차(cross)는 방향별 레버리지를 받지 않는다(OKX 공식 문서: `posSide` 는 격리 + 롱숏에서만).
+ *  · 격리 + 롱숏은 **방향별로 따로** 설정해야 한다 — 한 번 설정으로 반대 방향이 바뀌지 않는다.
+ *  · 포트폴리오 마진(acctLv 4)은 선물 교차 레버리지를 조정할 수 없다(51039) — 보내지 않는다.
  */
 export async function setLeverage(
   keys: OkxKeySetInput,
   symbol: string,
   leverage: number,
   holdSide?: string | null,
+  marginMode: 'cross' | 'isolated' = 'cross',
 ): Promise<void> {
   const k = assertKeys(keys);
   try {
-    await okxPrivateRequest(k, 'POST', '/api/v5/account/set-leverage', leverageBody(symbol, leverage));
-  } catch (e) {
-    const message = e instanceof Error ? e.message : '';
-    if (!/posside/i.test(message)) return;
-    try {
-      await okxPrivateRequest(k, 'POST', '/api/v5/account/set-leverage', leverageBody(symbol, leverage, holdSide));
-    } catch {
-      /* 이미 설정된 배율(51010)·방향 미지원 — 주문 자체에 영향이 없으므로 조용히 넘어간다 */
-    }
+    const cfg = await accountConfig(k).catch(() => null);
+    if (cfg?.acctLv === '4') return; // 포트폴리오 마진 — 교차 배율 조정 불가(51039)
+  } catch {
+    /* 설정을 못 읽어도 주문은 시도한다 */
   }
+  const send = async (side?: string | null): Promise<boolean> => {
+    try {
+      await okxPrivateRequest(k, 'POST', '/api/v5/account/set-leverage', leverageBody(symbol, leverage, side, marginMode));
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      // 방향(posSide)을 요구하는 계정 → 방향을 붙여 한 번 더
+      if (marginMode === 'cross' && /posside/i.test(message)) {
+        try {
+          await okxPrivateRequest(k, 'POST', '/api/v5/account/set-leverage', leverageBody(symbol, leverage, holdSide, marginMode));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+  };
+
+  if (marginMode === 'isolated') {
+    // 롱숏(헤지) 계좌: long·short 각각 설정해야 한다(방향마다 따로).
+    const cfg = await accountConfig(k).catch(() => null);
+    if (cfg?.holdMode === 'hedge_mode') {
+      await send('long');
+      await send('short');
+      return;
+    }
+    await send(holdSide ?? null);
+    return;
+  }
+  await send(null);
 }
 
 /* ------------------------------------------------------------------ *
@@ -607,9 +957,10 @@ export type OkxOrderParams = PlaceOrderParams & { leverage?: number; holdMode?: 
 
 /**
  * 진입 주문 — COTA 정규 파라미터(코인 수량·COTA 심볼)를 OKX 주문으로 변환한다.
- *  · size(코인) → 계약 수 = floor(size / ctVal / lotSz) × lotSz, 최소 수량 검증
+ *  · size(코인) → 계약 수 = floor(size / ctVal / lotSz) × lotSz, 최소·최대 수량 검증
  *  · TP/SL 은 `attachAlgoOrds`(시장가 청산, `last` 트리거) — 현재가와 같은 방향이면 미리 막는다
- *  · 같은 clOrdId(51603)는 이미 접수된 주문 — 성공으로 돌려준다(중복 주문 방지)
+ *  · 같은 clOrdId 로 이미 접수된 주문(51016·51011·50071)은 성공으로 돌려준다.
+ *    51603(Order does not exist)은 **접수 확인이 안 된 상태**라 성공으로 보지 않는다(v1.1.5 정정).
  */
 export async function placeOrder(keys: OkxKeySetInput, params: OkxOrderParams): Promise<OkxOrderResult> {
   const k = assertKeys(keys);
@@ -618,24 +969,32 @@ export async function placeOrder(keys: OkxKeySetInput, params: OkxOrderParams): 
   try {
     const limits = await contractLimits(symbol);
     if (!limits) throw new OkxApiError('contract', '계약 단위를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    if (limits.state && limits.state !== 'live') {
+      throw new OkxApiError('guard:state', `이 종목은 거래가 정지되어 있습니다(${limits.state}). 잠시 뒤 다시 시도해 주세요.`);
+    }
 
     const coins = Number(params.size ?? 0) || 0;
     if (!(coins > 0)) throw new OkxApiError('guard:size', '주문 수량이 0으로 계산됐습니다.');
     const sz = contractsText(coins, limits);
-    if (!sz || Number(sz) < limits.minSz) {
+    if (!sz || Number(sz) < limits.minSz - 1e-9) {
       throw new OkxApiError(
         'guard:size',
         `주문 수량이 최소 단위보다 작습니다 (최소 ${plainNum(limits.minTradeNum)} 코인)`,
+      );
+    }
+    if (limits.maxMktSz > 0 && Number(sz) > limits.maxMktSz) {
+      throw new OkxApiError(
+        'guard:max',
+        `주문 수량 ${plainNum(Number(sz))} 이 OKX 최대 시장가 수량 ${plainNum(limits.maxMktSz)} 보다 큽니다. 수량을 줄여 주세요.`,
       );
     }
 
     const side = String(params.side ?? 'buy').toLowerCase();
     const buy = side === 'buy' || side === 'long';
     const orderType = String(params.orderType ?? 'market').toLowerCase();
-    const posMode = String(params.holdMode ?? params.posSide ?? '').toLowerCase().includes('hedge')
-      ? 'hedge_mode'
-      : 'one_way_mode';
-    const hedge = posMode === 'hedge_mode';
+    // 포지션 모드 — 호출부가 모른다고 하면 **계좌 설정을 직접 읽는다**(5분 캐시).
+    //  OKX 는 롱숏(헤지) 계좌에서 posSide 없는 선물 주문을 51000 으로 거절한다.
+    const hedge = await resolveHedge(k, params.holdMode);
     const body: Record<string, unknown> = {
       instId: okxInstId(symbol),
       tdMode: params.marginMode === 'isolated' ? 'isolated' : 'cross',
@@ -651,7 +1010,11 @@ export async function placeOrder(keys: OkxKeySetInput, params: OkxOrderParams): 
       if (!(px > 0)) throw new OkxApiError('price', '지정가 가격이 비어 있습니다.');
       body.px = roundToTick(px, limits.pricePlace, limits.priceEndStep);
     }
-    if (String(params.tradeSide ?? '').toLowerCase() === 'close') body.reduceOnly = true;
+    if (String(params.tradeSide ?? '').toLowerCase() === 'close') {
+      // reduceOnly 는 단방향(net) 전용이다. 헤지는 **반대 side + 닫을 포지션의 posSide** 로 닫는다.
+      if (hedge) body.posSide = buy ? 'short' : 'long';
+      else body.reduceOnly = true;
+    }
 
     const algo: Record<string, unknown> = {};
     const tp = Number(params.presetStopSurplusPrice ?? 0) || 0;
@@ -687,8 +1050,9 @@ export async function placeOrder(keys: OkxKeySetInput, params: OkxOrderParams): 
     try {
       rows = await okxPrivateRequest(k, 'POST', '/api/v5/trade/order', body);
     } catch (e) {
-      // 같은 clOrdId 로 이미 접수된 주문 — 중복 전송하지 않고 성공으로 돌려준다.
-      if (e instanceof OkxApiError && e.code === '51603') {
+      // 같은 clOrdId 로 **이미 접수된** 주문 — 중복 전송하지 않고 성공으로 돌려준다.
+      //  (51016 Client order ID already exists · 51011 · 50071)
+      if (e instanceof OkxApiError && isDuplicateOrderCode(e.code)) {
         return { ok: true, orderId: '', clientOid, tradeSide: hedge ? 'open' : undefined };
       }
       throw e;
@@ -703,7 +1067,7 @@ export async function placeOrder(keys: OkxKeySetInput, params: OkxOrderParams): 
       tradeSide: hedge ? 'open' : undefined,
     };
   } catch (e) {
-    return orderFailure(e);
+    return orderFailureHinted(k, e);
   }
 }
 
@@ -728,8 +1092,8 @@ export async function closePosition(
     if (!sz || Number(sz) < limits.minSz) throw new OkxApiError('guard:size', '청산 수량이 최소 단위보다 작습니다.');
 
     const longSide = String(input.holdSide ?? '').toLowerCase() !== 'short';
-    const posMode = String(input.holdMode ?? '').toLowerCase();
-    const hedge = posMode.includes('hedge');
+    // 모드를 모르면 계좌 설정에서 읽는다 — 헤지 계좌에서 posSide 없이 보내면 51000.
+    const hedge = await resolveHedge(k, input.holdMode);
     const tdMode = await closeTdMode(k, symbol, longSide, input.holdMode);
     const oid = okxClOrdId(input.clientOid);
     const body: Record<string, unknown> = {
@@ -749,7 +1113,7 @@ export async function closePosition(
     if (sCode !== '0') throw new OkxApiError(sCode, String(row.sMsg ?? ''));
     return { ok: true, orderId: String(row.ordId ?? ''), clientOid: String(row.clOrdId ?? oid) };
   } catch (e) {
-    return orderFailure(e);
+    return orderFailureHinted(k, e);
   }
 }
 
@@ -830,7 +1194,7 @@ export async function partialTp(
       percent,
     };
   } catch (e) {
-    return orderFailure(e) as OkxPartialTpResult;
+    return (await orderFailureHinted(k, e)) as OkxPartialTpResult;
   }
 }
 
@@ -1046,9 +1410,10 @@ export async function moveStopToBreakeven(
       slTriggerPx: trigger,
       slOrdPx: '-1',
       slTriggerPxType: ALGO_TRIGGER_PX_TYPE,
-      reduceOnly: true,
     };
+    // reduceOnly 는 단방향(net) 전용 — 헤지에서 붙이면 51000/51333 으로 거절된다.
     if (hedge) body.posSide = longSide ? 'long' : 'short';
+    else body.reduceOnly = true;
     const rows = await okxPrivateRequest(k, 'POST', '/api/v5/trade/order-algo', body);
     const row = (rows[0] ?? {}) as Record<string, string>;
     const sCode = String(row.sCode ?? '');

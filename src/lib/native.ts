@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   accountConfig as browserAccountConfig,
+  accountPreflight as browserAccountPreflight,
   closePosition as browserClosePosition,
   moveStopToBreakeven as browserMoveStopToBreakeven,
   partialTp as browserPartialTp,
@@ -8,6 +9,7 @@ import {
   positionHistory as browserPositionHistory,
   positions as browserPositions,
   testConnection as browserTestConnection,
+  type OkxPreflight,
 } from '../api/okxPrivate';
 import type { PlaceOrderParams } from './autotrade';
 import {
@@ -189,9 +191,18 @@ export interface OkxAccount {
   dayKey?: string;
   /** 비트겟 계정 종류 — "uta"(통합계정, v3) / "classic"(클래식, v2) / "unknown" */
   accountMode?: string;
+  /** OKX 계정 등급(1 단순 · 2 단일통화 · 3 다통화 · 4 포트폴리오) — 브라우저 연결 확인에서 채운다 */
+  acctLv?: string;
+  /** API 키 권한(`read_only,trade,withdraw`) */
+  perm?: string;
+  /** 거래 계좌 USDT 가 0 일 때 펀딩 계좌 USDT — 51008 진단용 */
+  fundingUsdt?: number;
   error?: string;
   code?: string;
 }
+
+/** 주문 전 계좌 점검 결과(브라우저) */
+export type { OkxPreflight };
 
 export interface OkxPosition {
   symbol: string;
@@ -550,6 +561,17 @@ export async function okxTestConnection(): Promise<OkxAccount | null> {
  * 브라우저 계좌 설정(포지션 모드·계정 등급) — 앱의 `okxHasKeys` 처럼 화면이 미리 알 필요는 없지만,
  * 자동매매 화면이 단방향/헤지 여부를 표시할 때 쓴다.
  */
+export async function okxPreflight(): Promise<OkxPreflight | null> {
+  if (!isBrowserTrading()) return null;
+  const keys = loadOkxKeys();
+  if (!keys) return null;
+  try {
+    return await browserAccountPreflight(keys);
+  } catch {
+    return null;
+  }
+}
+
 export async function okxAccountConfig(): Promise<{ posMode: string; holdMode: string; acctLv: string } | null> {
   if (isBrowserTrading()) {
     const keys = loadOkxKeys();

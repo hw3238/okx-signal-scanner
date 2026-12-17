@@ -5308,6 +5308,7 @@ textarea {
 
 .auto-hero-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   margin-top: 10px;
@@ -5315,6 +5316,16 @@ textarea {
   font-weight: 700;
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
+}
+
+/* 주문 전 점검 요약 칩 — 준비 완료(라임) / 주문 불가(크림슨) */
+.auto-hero-foot [data-auto-preflight-chip] {
+  color: var(--accent);
+}
+
+.auto-hero-foot [data-auto-preflight-chip].down {
+  color: var(--down);
+  opacity: 1;
 }
 
 /* 실시간 잔고 줄 (v1.5.4) */
@@ -5641,6 +5652,115 @@ textarea {
 .auto-account.bad {
   background: var(--up-soft);
   color: var(--down);
+}
+
+/* ---------- 🔎 주문 전 계좌 점검(pre-flight) ---------- */
+.auto-preflight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card-2);
+}
+
+.auto-preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auto-preflight-head b {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+}
+
+.auto-preflight-summary {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.auto-preflight-summary.ok {
+  color: var(--accent);
+}
+
+.auto-preflight-summary.bad {
+  color: var(--down);
+}
+
+.auto-preflight-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auto-preflight-checks li {
+  display: flex;
+  gap: 6px;
+  font-size: 10.8px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+
+.auto-preflight-mark {
+  flex: 0 0 12px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.auto-preflight-checks li.ok .auto-preflight-mark {
+  color: var(--accent);
+}
+
+.auto-preflight-checks li.warn .auto-preflight-mark {
+  color: var(--amber);
+}
+
+.auto-preflight-checks li.fail {
+  color: var(--down);
+}
+
+.auto-preflight-checks li.fail .auto-preflight-mark {
+  color: var(--down);
+}
+
+.auto-preflight-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-preflight-meta b {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.auto-preflight-meta em {
+  margin-left: auto;
+  font-style: normal;
+}
+
+.auto-preflight-idle {
+  margin: 0;
+  font-size: 10.8px;
+  line-height: 1.55;
+  color: var(--sub);
+  word-break: keep-all;
 }
 
 .auto-guide {
