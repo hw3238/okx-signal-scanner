@@ -739,6 +739,13 @@ export async function accountPreflight(keys: OkxKeySetInput): Promise<OkxPreflig
     add('fail', 'trading', `거래 계좌 잔고를 읽지 못했습니다 — ${balFail.error ?? '연결을 확인해 주세요.'}`);
   } else if (tradingUsdt > 0) {
     add('ok', 'trading', `거래 계좌 USDT $${usdText(tradingUsdt)} 사용 가능.`);
+  } else if (totalEq > 0.01) {
+    // 다통화·포트폴리오 계좌는 다른 자산(BTC 등)이 담보로 잡혀 주문될 수 있다 — 차단하지 않고 알린다.
+    add(
+      'warn',
+      'trading',
+      `USDT 가용 $0 · 계좌 총자산 $${usdText(totalEq)} — 다통화 증거금 계좌라면 다른 자산이 담보로 주문될 수 있습니다. 51008이 나면 USDT를 확보해 주세요.`,
+    );
   } else if (funding > 0) {
     add(
       'fail',

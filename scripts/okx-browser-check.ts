@@ -890,6 +890,18 @@ console.log('\n— 11) 주문 전 계좌 점검(pre-flight)');
   );
   check('펀딩 잔고 파싱(bal)', Math.abs(preFunding.fundingUsdt - 52.1) < 1e-9, String(preFunding.fundingUsdt));
 
+  // USDT 는 0 이지만 다른 자산이 담보로 있는 다통화 계좌 — 차단하지 않는다(false block 방지)
+  resetMock({
+    balance: { totalEq: '2500', adjEq: '2500', upl: '0', details: [{ ccy: 'BTC', eq: '0.02' }] },
+    accountConfig: { ...cfgOk },
+  });
+  const preOther = await accountPreflight(KEYS);
+  check(
+    'USDT 0 · 총자산 $2,500(다른 자산) → 경고만, 차단 없음',
+    preOther.blocking === false && preOther.checks.some((c) => c.id === 'trading' && c.level === 'warn'),
+    preOther.summary,
+  );
+
   resetMock({ accountConfig: { ...cfgOk, perm: 'read_only' } });
   const preRead = await accountPreflight(KEYS);
   check(
