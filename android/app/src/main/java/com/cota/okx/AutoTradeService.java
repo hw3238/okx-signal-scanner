@@ -286,6 +286,8 @@ public class AutoTradeService extends Service {
         JSONArray keep = new JSONArray();
         int maxPositions = config.optInt("maxPositions", 2);
         boolean autoEntry = config.optBoolean("autoEntry", true);
+        // 같은 종목 중복 진입 허용 — 기본 ON(v1.1.6). false 일 때만 같은 종목 보유 중 새 진입을 막는다.
+        boolean allowSameSymbol = config.optBoolean("allowSameSymbol", true);
         boolean hedge = "hedge_mode".equals(posMode);
         long now = System.currentTimeMillis();
 
@@ -327,10 +329,11 @@ public class AutoTradeService extends Service {
                     continue;
                 }
                 String upperSymbol = symbol.toUpperCase(Locale.ROOT);
-                if (hedge ? heldSides.contains(upperSymbol + "|" + side) : heldSymbols.contains(upperSymbol)) {
+                if (!allowSameSymbol
+                        && (hedge ? heldSides.contains(upperSymbol + "|" + side) : heldSymbols.contains(upperSymbol))) {
                     logWait(plan, key + "|held", base, 0, 0, 0, 0, 0, longSide, 0,
                             base + " " + (longSide ? "롱" : "숏")
-                                    + " — 같은 종목 포지션을 이미 보유 중이라 중복 진입을 막았습니다(포지션이 닫히면 다시 판단).");
+                                    + " — 같은 종목 중복 진입 허용이 꺼져 있어 막았습니다(설정에서 켤 수 있습니다).");
                     keep.put(plan);
                     continue;
                 }

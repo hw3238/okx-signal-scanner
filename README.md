@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.1.5 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.1.6 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,16 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.1.6 — 같은 종목 중복 진입 허용(기본 켜짐, 토글 가능)
+
+현우님 지시(`"종목 중복 진입 허용해"`)로 이미 보유 중인 종목에도 새 시그널이 게이트를 통과하면 추가 진입한다.
+
+- `AutoTradeConfig.allowSameSymbol` 추가(기본 `true` — 필드 없는 구버전 저장본도 `true`로 읽음).
+- `evaluateEntry`의 `same-symbol` 차단은 `allowSameSymbol === false`일 때만 — 브라우저 감시(`browserAutoTrade`)의 `held` 차단도 같은 토글을 따름.
+- `AutoTradeTab` ② 리스크·안전장치에 **같은 종목 중복 진입 허용(허용/막기)** 토글 추가(저장 버튼으로 반영).
+- 같은 시그널 키(`symbol|tf|side|detectedAt`)의 `duplicate` 차단·`maxPositions`·`dailyLossPct`는 그대로 유지.
+- 네이티브 `AutoTradeService.java`도 `config.optBoolean("allowSameSymbol", true)`를 따름(웹 설정 동기화에 자동 포함 · APK 재빌드 전까지는 웹 전용 동작).
 
 ### v1.1.5 — OKX 공식 규격 대조 + 주문 전 계좌 점검
 

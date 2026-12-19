@@ -944,9 +944,8 @@ check(
   }).clientOid ?? '').length <= 32,
 );
 
-// 10-5) 같은 종목 중복 진입 금지 — 포지션 수가 아니라 종목으로 막는다
-const sameSymbol = evaluateEntry({
-  config: normalizeConfig({ ...cfg, enabled: true }),
+// 10-5) 같은 종목 중복 진입 — v1.1.6 기본 허용(allowSameSymbol=true), 토글을 끈 경우에만 막는다
+const sameSymbolCtx = {
   signal: sig(),
   tradedKeys: [],
   openPositions: 1,
@@ -955,20 +954,48 @@ const sameSymbol = evaluateEntry({
   plan,
   now,
   hasKeys: true,
+};
+check('설정: 같은 종목 중복 진입 허용 기본값 = true', DEFAULTS.allowSameSymbol === true && normalizeConfig({}).allowSameSymbol === true);
+check(
+  '설정: 구버전 저장본(필드 없음)도 허용으로 읽는다',
+  normalizeConfig({ ...cfg, enabled: true } as Partial<AutoTradeConfig>).allowSameSymbol === true,
+);
+const sameAllowed = evaluateEntry({ config: normalizeConfig({ ...cfg, enabled: true }), ...sameSymbolCtx });
+check('게이트: 같은 종목 포지션 보유 + 허용(기본) → 통과', sameAllowed.allowed, sameAllowed.reason);
+const sameBlocked = evaluateEntry({
+  config: normalizeConfig({ ...cfg, enabled: true, allowSameSymbol: false }),
+  ...sameSymbolCtx,
 });
-check('게이트: 같은 종목 포지션 보유 → same-symbol', sameSymbol.code === 'same-symbol', sameSymbol.reason);
+check('게이트: 같은 종목 포지션 보유 + 허용 꺼짐 → same-symbol', sameBlocked.code === 'same-symbol', sameBlocked.reason);
+check(
+  '게이트: 허용이어도 같은 시그널 재진입은 duplicate 로 막는다',
+  evaluateEntry({
+    config: normalizeConfig({ ...cfg, enabled: true }),
+    ...sameSymbolCtx,
+    tradedKeys: [signalKeyOf(sig())],
+  }).code === 'duplicate',
+);
+check(
+  '게이트: 허용이어도 동시 포지션 한도(maxPositions)는 지킨다',
+  evaluateEntry({
+    config: normalizeConfig({ ...cfg, enabled: true, maxPositions: 1 }),
+    ...sameSymbolCtx,
+  }).code === 'max-positions',
+);
 check(
   '게이트: 다른 종목이면 통과',
   evaluateEntry({
     config: normalizeConfig({ ...cfg, enabled: true }),
-    signal: sig(),
-    tradedKeys: [],
-    openPositions: 1,
+    ...sameSymbolCtx,
     openSymbols: ['ETHUSDT'],
-    dailyLocked: false,
-    plan,
-    now,
-    hasKeys: true,
+  }).allowed,
+);
+check(
+  '게이트: 허용 꺼짐이어도 다른 종목이면 통과',
+  evaluateEntry({
+    config: normalizeConfig({ ...cfg, enabled: true, allowSameSymbol: false }),
+    ...sameSymbolCtx,
+    openSymbols: ['ETHUSDT'],
   }).allowed,
 );
 

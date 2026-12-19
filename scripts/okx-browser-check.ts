@@ -701,6 +701,7 @@ console.log('\n— 9) 브라우저 감시 엔진');
     entryTtlMin: 240,
     earlyStop: true,
     partialTp: true,
+    allowSameSymbol: true,
     cooldownLosses: 0,
     cooldownMin: 60,
   };
@@ -819,6 +820,44 @@ console.log('\n— 9) 브라우저 감시 엔진');
   // (g) 수량 계산 — 잔고 0 이면 주문 불가
   const sized = sizeForBalance(plan(), { equity: 0, available: 0, riskPct: 1.5, limits: null });
   check('잔고 0 → 수량 0(주문 안 함)', sized.coins === 0 && sized.contracts === '');
+
+  // (h) 같은 종목 중복 진입 — v1.1.6 기본 허용, 토글을 끈 경우에만 막는다
+  const heldBtc = [
+    { instId: 'BTC-USDT-SWAP', pos: '50', posSide: 'long', avgPx: '61000', markPx: '61100', upl: '5', margin: '30', lever: '10', liqPx: '55000', cTime: String(now - 10 * 60_000), mgnMode: 'cross' },
+  ];
+  const quietConfig = { ...config, earlyStop: false, partialTp: false };
+  const heldPlan = plan({ key: 'BTCUSDT|4H|long|200', detectedAt: now - 10 * 60_000 });
+
+  resetMock({ ticker: '61100', balance: { totalEq: '100000', details: [{ ccy: 'USDT', eq: '100000', availEq: '80000' }] }, positions: heldBtc });
+  logs.length = 0;
+  store.delete(BROWSER_AUTOTRADE_STATE_KEY);
+  const sameOn = await runBrowserTick(
+    KEYS,
+    { config: { ...quietConfig, allowSameSymbol: true }, plans: [heldPlan], exitSignals: [], tradedKeys: [], dayStartEquity: 100000, demo: true, now },
+    io,
+  );
+  check('같은 종목 보유 중 + 허용 → 추가 진입', sameOn.entered === 1 && calls.some((c) => c.path.split('?')[0] === '/api/v5/trade/order'), `entered=${sameOn.entered}`);
+
+  resetMock({ ticker: '61100', balance: { totalEq: '100000', details: [{ ccy: 'USDT', eq: '100000', availEq: '80000' }] }, positions: heldBtc });
+  logs.length = 0;
+  store.delete(BROWSER_AUTOTRADE_STATE_KEY);
+  const sameOff = await runBrowserTick(
+    KEYS,
+    { config: { ...quietConfig, allowSameSymbol: false }, plans: [heldPlan], exitSignals: [], tradedKeys: [], dayStartEquity: 100000, demo: true, now },
+    io,
+  );
+  check('같은 종목 보유 중 + 허용 꺼짐 → 막힘', sameOff.entered === 0 && !calls.some((c) => c.path.split('?')[0] === '/api/v5/trade/order'));
+  check('막힘 사유 로그', logs.some((l) => l.level === 'info' && /같은 종목 중복 진입 허용이 꺼져/.test(l.text)), logs.find((l) => /같은 종목 중복 진입/.test(l.text))?.text ?? '');
+
+  // 허용이어도 같은 시그널 키(이미 진입)는 다시 주문하지 않는다
+  resetMock({ ticker: '61100', balance: { totalEq: '100000', details: [{ ccy: 'USDT', eq: '100000', availEq: '80000' }] }, positions: heldBtc });
+  store.delete(BROWSER_AUTOTRADE_STATE_KEY);
+  const sameDup = await runBrowserTick(
+    KEYS,
+    { config: quietConfig, plans: [heldPlan], exitSignals: [], tradedKeys: [heldPlan.key], dayStartEquity: 100000, demo: true, now },
+    io,
+  );
+  check('허용이어도 같은 시그널은 재주문 없음', sameDup.entered === 0 && !calls.some((c) => c.path.split('?')[0] === '/api/v5/trade/order'));
 }
 
 /* ================================================================== *

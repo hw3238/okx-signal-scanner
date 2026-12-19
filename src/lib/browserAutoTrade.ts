@@ -630,10 +630,14 @@ export async function runBrowserTick(
     }
     if (traded.has(plan.key)) continue;
     if (state.skippedSymbols[symbol] === today) continue;
-    if (hedge ? heldSides.has(posKey(symbol, longSide ? 'long' : 'short')) : heldSymbols.has(symbol)) {
+    // 같은 종목 중복 진입 — 기본 허용(v1.1.6). 설정 토글을 끈 경우(allowSameSymbol=false)에만 막는다.
+    if (
+      config.allowSameSymbol === false &&
+      (hedge ? heldSides.has(posKey(symbol, longSide ? 'long' : 'short')) : heldSymbols.has(symbol))
+    ) {
       logWait(
         `${plan.key}|held`,
-        `${base} ${longSide ? '롱' : '숏'} — 같은 종목 포지션을 이미 보유 중이라 중복 진입을 막았습니다(포지션이 닫히면 다시 판단).`,
+        `${base} ${longSide ? '롱' : '숏'} — 같은 종목 중복 진입 허용이 꺼져 있어 막았습니다(설정에서 켤 수 있습니다).`,
       );
       continue;
     }

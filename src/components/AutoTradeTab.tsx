@@ -826,6 +826,32 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
             </em>
           </div>
           <div className="auto-option">
+            <span>같은 종목 중복 진입 허용</span>
+            <div className="segmented slim">
+              <button
+                type="button"
+                className={draft.allowSameSymbol !== false ? 'on' : ''}
+                onClick={() => setDraft((prev) => ({ ...prev, allowSameSymbol: true }))}
+                data-auto-samesymbol="on"
+              >
+                허용
+              </button>
+              <button
+                type="button"
+                className={draft.allowSameSymbol === false ? 'on' : ''}
+                onClick={() => setDraft((prev) => ({ ...prev, allowSameSymbol: false }))}
+                data-auto-samesymbol="off"
+              >
+                막기
+              </button>
+            </div>
+            <em>
+              {draft.allowSameSymbol !== false
+                ? '같은 종목 포지션이 있어도 새 시그널이 게이트를 통과하면 추가 진입합니다 · 같은 시그널의 반복 진입은 항상 막음'
+                : '같은 종목 포지션을 보유 중이면 새 진입을 막습니다(다른 종목만 진입)'}
+            </em>
+          </div>
+          <div className="auto-option">
             <span>새 시그널 자동 진입</span>
             <div className="segmented slim">
               <button
@@ -983,7 +1009,8 @@ export function AutoTradeTab({ api, signals, exchange }: Props) {
 
       <div className="feed-note">
         자동매매는 주문에 손절가(TP/SL)를 함께 걸고, 목표가 50%·+1.0R 도달 시 50%를 먼저 익절한 뒤 남은 절반을
-        본절 근처에서 지킵니다. 1일 손실 한도·중복 진입·동시 포지션도 스스로 막습니다.
+        본절 근처에서 지킵니다. 1일 손실 한도·같은 시그널 중복 진입·동시 포지션은 스스로 막고, 같은 종목 추가 진입은
+        위 ‘같은 종목 중복 진입 허용’ 설정을 따릅니다(기본 허용).
         그래도 급격한 변동에서는 손실이 계획보다 커질 수 있고, 최종 책임은 본인에게 있습니다. 투자 권유가
         아닙니다. {openSignals.length > 0 && `지금 자동 진입 후보 ${openSignals.length}건.`}
       </div>

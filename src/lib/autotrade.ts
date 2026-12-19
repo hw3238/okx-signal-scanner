@@ -65,6 +65,13 @@ export interface AutoTradeConfig {
   /** 목표가 50% 또는 +1.0R 도달 시 보유의 50% 분할 익제 (v1.5.6 · 기본 ON) */
   partialTp: boolean;
   /**
+   * 같은 종목 중복 진입 허용 (v1.1.6 · 기본 ON).
+   *  · true  — 이미 그 종목 포지션을 보유 중이어도 새 시그널이 게이트를 통과하면 추가 진입한다.
+   *  · false — 같은 종목 포지션 보유 중에는 새 진입을 막는다(`same-symbol`).
+   *  · 같은 시그널 키(symbol|tf|side|detectedAt)의 중복(`duplicate`)은 설정과 무관하게 항상 막는다.
+   */
+  allowSameSymbol: boolean;
+  /**
    * 연패 쿨다운 — 매매일지에 기록된 **연속 손실 N회** 뒤 M분 동안 새 진입을 만들지 않는다(v1.5.8 웹).
    *  · 0 = 끔(기본). DNA 화면의 토글이 이 값을 켜고 끈다.
    *  · 판정은 `lossStreakCooldown`(engine/tradeDna) — DNA 화면과 **같은 계산**을 쓴다.
@@ -95,6 +102,8 @@ export const DEFAULTS: AutoTradeConfig = {
   entryTtlMin: 240,
   earlyStop: true,
   partialTp: true,
+  // 같은 종목 중복 진입은 기본 허용 — 필요하면 설정 토글로 막는다.
+  allowSameSymbol: true,
   // 연패 쿨다운은 기본 꺼짐 — DNA 화면에서 켜면 2연패 후 60분 멈춘다.
   cooldownLosses: 0,
   cooldownMin: 60,
@@ -152,6 +161,8 @@ export function normalizeConfig(raw: Partial<AutoTradeConfig> | null | undefined
     entryTtlMin: num(src.entryTtlMin, DEFAULTS.entryTtlMin),
     earlyStop: src.earlyStop !== false,
     partialTp: src.partialTp !== false,
+    // 미지정·구버전 저장본은 기본 허용(true)으로 읽는다.
+    allowSameSymbol: src.allowSameSymbol !== false,
     cooldownLosses: num(src.cooldownLosses, DEFAULTS.cooldownLosses),
     cooldownMin: num(src.cooldownMin, DEFAULTS.cooldownMin),
   };
@@ -255,6 +266,7 @@ export const GUARD_FIELDS = [
   'symbols',
   'earlyStop',
   'partialTp',
+  'allowSameSymbol',
   'autoEntry',
 ] as const;
 
@@ -272,6 +284,7 @@ export const GUARD_FIELD_LABEL: Record<GuardField, string> = {
   symbols: '허용 종목',
   earlyStop: '조기 손절 보호',
   partialTp: '50% 반익절',
+  allowSameSymbol: '같은 종목 중복 진입 허용',
   autoEntry: '새 시그널 자동 진입',
 };
 
@@ -549,11 +562,12 @@ export function evaluateEntry(ctx: EntryContext): EntryDecision {
   if (ctx.tradedKeys.includes(key)) {
     return { allowed: false, code: 'duplicate', reason: `${base} 같은 시그널에 이미 진입했습니다(중복 진입 방지).` };
   }
-  if ((ctx.openSymbols ?? []).includes(signal.symbol)) {
+  // 같은 종목 중복 진입 — 기본 허용(v1.1.6). 토글을 끈 경우(allowSameSymbol=false)에만 막는다.
+  if (config.allowSameSymbol === false && (ctx.openSymbols ?? []).includes(signal.symbol)) {
     return {
       allowed: false,
       code: 'same-symbol',
-      reason: `${base} 포지션을 이미 보유 중입니다 — 같은 종목 중복 진입은 리스크가 2배가 되어 막습니다.`,
+      reason: `${base} 포지션을 이미 보유 중입니다 — 같은 종목 중복 진입 허용이 꺼져 있어 막습니다(설정에서 켤 수 있습니다).`,
     };
   }
   if (ctx.openPositions >= config.maxPositions) {
