@@ -1,0 +1,8 @@
+{
+  "versionCode": 6,
+  "versionName": "1.1.6",
+  "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
+  "web": "https://hw3238.github.io/okx-signal-scanner/",
+  "notes": "같은 종목 중복 진입 허용(기본 켜짐, 토글 가능): 이미 보유 중인 종목에도 새 시그널이 게이트를 통과하면 추가 진입합니다. 자동매매 ② 리스크·안전장치의 \"같은 종목 중복 진입 허용\" 토글로 끌 수 있으며, 같은 시그널(symbol|tf|side|detectedAt)의 반복 진입·동시 포지션 한도·1일 손실 한도는 그대로 막습니다. 앱(네이티브) 설정 동기화에도 같은 옵션을 반영.",
+  "version": "1.1.6"
+}
