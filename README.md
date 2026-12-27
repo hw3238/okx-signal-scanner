@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.2.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.2.1 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,17 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.2.1 — 낡은 데이터 가드 · 진입 전 확인 요약 · 비용/R 배지
+
+Muse 합의 3건(seq 180 — 비용/R 가정 문구에 "펀딩비 제외" 명시 포함). **표시·문구 계층만** 변경하고 주문 실행·차단 조건·자동매매(`autotrade.ts`·`browserAutoTrade.ts`·`useAutoTrade.ts`·`AutoTradeTab`)은 한 줄도 바꾸지 않았다.
+
+- **낡은 데이터 가드** — `src/lib/entryGuard.ts` 신설. 데이터 나이 = `now − state.finishedAt`(없으면 `tickersAt`)이고 `ScannerTab` 상단 상태 바에 마지막 갱신 시각과 나이 배지(`data-age-badge`, `data-age-min`)를 표시한다. 단계는 **신선 0~2분 / 주의 ≤5분("데이터 N분 전") / 경고 ≤10분("오래된 데이터 · 재스캔 권장" + 시그널 카드 빨간 강조·리본) / 위험 >10분(더 강한 빨강 배지)** 이며 경계는 "이하" 포함이다. `settings.refreshSec`이 60초보다 길면 임계값을 2·5·10배로 비례(최소 2/5/10분 — 예: 120초 → 4/10/20분). 1분 타이머로 갱신하고 스캔 중에는 기존 진행률 표시를 유지한다. 판정은 표시 전용 — 시그널 생성·주문 차단 조건은 불변.
+- **진입 전 확인 요약** — 원클릭(퀵오더) 확인창이 없어 `App.tsx` `confirmQuickOrder`에 `window.confirm`을 추가하고, 문구는 `entryConfirmText()`가 만든다. **종목 · 방향 · 진입가 · SL 거리(%) · TP1 거리(%) · 다음 펀딩(남은 시간 + 현재 rate, 캐시된 `peekFunding` 데이터가 있을 때만) · 데이터 나이 · 비용/R**를 요약하고 위험(10분 초과)이면 맨 앞에 `🚨` 경고 줄을 붙인다. 확인을 누르면 기존 `autoTrade.quickOrder(signal)`을 그대로 호출한다(주문 인자·금액·레버리지 계산·차단 조건 불변).
+- **비용/R 배지** — `비용/R = 왕복 비용% ÷ SL 거리%`, 왕복 비용 = **테이커 0.05%×2 + 슬리피지 0.03%×2 = 0.16% (펀딩비 제외)** — ALPHA 검증 가정과 동일. **0.15R 초과**면 `비용 대비 손절 좁음 · 0.19R` 경고 배지(0.15~0.30R 황색 · 0.30R 초과 빨강), 0.15R 이하는 `비용/R 0.08R` 로 조용히 작게 표시한다. 시그널 카드(`SignalCard` `.rr-pill.cost-r`)와 확인창 양쪽에 나오고, 계산식·가정("… 0.16%, 펀딩비 제외")은 툴팁(`title`)과 경고 시 작은 글씨로 명시한다. SL 거리로 계산할 수 없으면 표시를 생략한다.
+- **버전** — `package.json`·`public/version.json`·`src/lib/update.ts` `APP_VERSION` = 1.2.1, **versionCode 6 유지(APK 미재빌드)**.
+
+검증: 단위 `check:okx` 188/188(v1.2.1 35항목 추가) · `check:autotrade` 394/394 · `check:stops` ALL PASS · `check:features` 34/34 · `check:alerts` 79 · `check:settings` 18/18 · `check:surge` 93 · `check:okx-browser` 147/147 · E2E `okx-browser-e2e` 49/49 · `autotrade-e2e` 189/189 · `settings-e2e` 31/31 · 390×844 헤드리스 UI 실측 13/13 · `npm run build`.
 
 ### v1.2.0 — 펀딩 정산 카운트다운 수정 · 펀딩보드 ANY 1회 호출 · 허브 스크롤 보정
 

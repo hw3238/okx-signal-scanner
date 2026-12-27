@@ -17,7 +17,7 @@ import { useAutoTrade } from './hooks/useAutoTrade';
 import { useAccountAuth } from './hooks/useAccountAuth';
 import { useConnectionSync } from './hooks/useConnectionSync';
 import { useMyTrades } from './hooks/useMyTrades';
-import { useScanner } from './hooks/useScanner';
+import { useScanner, type ScanState } from './hooks/useScanner';
 import { fmtTime } from './lib/format';
 import { isNativeApp, openExternalUrl } from './lib/native';
 import { useApkUpdate } from './lib/useApkUpdate';
@@ -31,6 +31,8 @@ import { planRiskSave } from './lib/settingsSync';
 import { positionSummariesOf } from './lib/accountSync';
 import { pickJournalTrades, tradesFromJournal } from './lib/tradeDnaSource';
 import { gateStage } from './lib/gate';
+import { dataAgeFromState, entryConfirmText } from './lib/entryGuard';
+import { peekFunding } from './api/okx';
 
 type Tab = TabKey;
 
@@ -245,6 +247,29 @@ export default function App() {
       }
     }
   }, [state.signals, settings.sound]);
+
+  /**
+   * ⚡ 원클릭(퀵오더) 진입 전 확인 — v1.2.1 표시 계층만.
+   *  · 종목·방향·진입가·SL/TP1 거리·다음 펀딩·데이터 나이·비용/R를 `window.confirm` 문구로 보여 준다.
+   *  · 확인을 누르면 기존 `autoTrade.quickOrder(signal)`을 **그대로** 부른다(주문 인자·금액·레버리지·차단 조건 불변).
+   */
+  const confirmQuickOrder = (signal: Signal, scanState: ScanState) => {
+    const now = Date.now();
+    const funding = peekFunding(signal.symbol);
+    const text = entryConfirmText({
+      signal,
+      dataAge: dataAgeFromState(scanState, now, settings.refreshSec),
+      funding: funding
+        ? { ratePct: funding.rate, nextUpdate: funding.nextUpdate, interval: funding.interval }
+        : null,
+      mode: autoTrade.tradeMode.mode,
+      now,
+    });
+    if (!window.confirm(text)) return;
+    void autoTrade.quickOrder(signal).then((res) => {
+      if (!res.ok) window.alert(res.message);
+    });
+  };
 
   const statusText = useMemo(() => {
     if (state.status === 'scanning') {
@@ -500,13 +525,7 @@ export default function App() {
             onToggleMyTrade={myTrades.toggle}
             onQuickOrder={
               // 바이낸스 모드는 탐지 전용 — 비트겟 계좌로 주문이 나가지 않도록 버튼 자체를 숨긴다.
-              exchange === 'okx'
-                ? (s) => {
-                    void autoTrade.quickOrder(s).then((res) => {
-                      if (!res.ok) window.alert(res.message);
-                    });
-                  }
-                : undefined
+              exchange === 'okx' ? (s) => confirmQuickOrder(s, state) : undefined
             }
             quickOrderMode={autoTrade.tradeMode.mode}
             quickOrderSymbol={autoTrade.busy?.startsWith('order:') ? autoTrade.busy.slice(6) : null}
@@ -552,13 +571,7 @@ export default function App() {
               onToggleMyTrade: myTrades.toggle,
               // 원클릭 주문은 비트겟 모드에서만 — 알트 화면도 같은 자동매매 규칙(모의/실거래)을 쓴다.
               onQuickOrder:
-                exchange === 'okx'
-                  ? (s) => {
-                      void autoTrade.quickOrder(s).then((res) => {
-                        if (!res.ok) window.alert(res.message);
-                      });
-                    }
-                  : undefined,
+                exchange === 'okx' ? (s) => confirmQuickOrder(s, alt.state) : undefined,
               quickOrderMode: autoTrade.tradeMode.mode,
               quickOrderSymbol: autoTrade.busy?.startsWith('order:') ? autoTrade.busy.slice(6) : null,
             }}

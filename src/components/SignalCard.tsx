@@ -8,6 +8,7 @@ import { EXCHANGES, type Exchange } from '../lib/exchange';
 import { fmtPct, fmtPrice, fmtRR, fmtSendTime, sideFullLabel, stateLabel, tfLabel } from '../lib/format';
 import { fmtUsdAmount, recommendLeverage } from '../lib/profile';
 import { ARMED_BADGE } from '../lib/scannerView';
+import { COST_R_ASSUMPTION, costROf } from '../lib/entryGuard';
 import { ACCOUNT_UNLINKED_HINT, fmtUsdtBalance, type AccountBase } from '../lib/account';
 import {
   copyPriceText,
@@ -54,6 +55,8 @@ interface Props {
   autoArmed?: boolean;
   /** 스캔 유니버스 밖이라 감시 목록・실시간 시세로 복원한 카드 */
   armedRestored?: boolean;
+  /** v1.2.1 낡은 데이터 가드 — 5분 임계값을 넘은 데이터면 카드를 강조한다 */
+  dataAge?: { level: 'stale' | 'danger'; ageMin: number } | null;
   /** 카드 상단 보조 배지(예: 🐶 밈 · 24h $46M · +12.4%) — 알트 화면에서만 쓴다 */
   badges?: string[];
   /** ⚖️ OKX 롱/숏 편향 — 개미 계좌 비율 기준(고래 자금과 엇갈리면 경고) */
@@ -86,6 +89,7 @@ export function SignalCard({
   quickOrderBusy = false,
   autoArmed = false,
   armedRestored = false,
+  dataAge = null,
   badges = [],
   bias = null,
 }: Props) {
@@ -108,6 +112,8 @@ export function SignalCard({
   const stateClass = signal.state === 'open' ? 'open' : signal.state === 'win' ? 'win' : 'loss';
   const progress = Math.max(0, Math.min(1, signal.progress));
   const dec = signal.decimals;
+  /** v1.2.1 비용/R — 왕복 0.16%(펀딩비 제외) ÷ SL 거리%. 표시 전용 */
+  const costR = costROf(signal);
 
   /** 실전 주문 콕핏 — 연결된 계좌 잔고 · 리스크% 기준 수량·증거금·손익 */
   const appliedRisk = resolveRiskPct(riskPct);
@@ -169,7 +175,7 @@ export function SignalCard({
 
   return (
     <article
-      className={`signal-card ${sideClass} ${stateClass}${isFavorite ? ' fav' : ''}${stale ? ' stale' : ''}${autoArmed ? ' armed' : ''}`}
+      className={`signal-card ${sideClass} ${stateClass}${isFavorite ? ' fav' : ''}${stale ? ' stale' : ''}${autoArmed ? ' armed' : ''}${dataAge ? ' data-stale' : ''}`}
       data-signal-card={signal.symbol}
       data-signal-side={signal.side}
       onClick={() => onOpen(signal)}
@@ -246,6 +252,15 @@ export function SignalCard({
         </div>
       )}
 
+      {dataAge && (
+        <div className={`data-stale-ribbon ${dataAge.level}`} data-card-data-age={dataAge.level} role="note">
+          <b>{dataAge.level === 'danger' ? '⛔ 오래된 데이터' : '⚠️ 오래된 데이터'}</b>
+          <span>
+            {dataAge.ageMin}분 전 데이터입니다 · 재스캔 권장
+          </span>
+        </div>
+      )}
+
       <div className="price-row">
         <div className="price-block">
           <span className="price-cap">현재가</span>
@@ -280,7 +295,24 @@ export function SignalCard({
         <span className="rr-pill muted">
           {signal.barsSince === 0 ? '방금 감지' : `${signal.barsSince}봉 전`}
         </span>
+        {costR && (
+          <span
+            className={`rr-pill cost-r ${costR.level}`}
+            data-cost-r={costR.costR.toFixed(2)}
+            data-cost-r-level={costR.level}
+            title={costR.title}
+          >
+            {costR.label}
+          </span>
+        )}
       </div>
+
+      {costR && costR.level !== 'ok' && (
+        <div className={`cost-r-note ${costR.level}`} data-cost-r-note title={costR.title}>
+          비용/R {costR.costR.toFixed(2)}R = 왕복 {costR.costPct.toFixed(2)}% ÷ SL {costR.slPct.toFixed(2)}% ·{' '}
+          {COST_R_ASSUMPTION}
+        </div>
+      )}
 
       <div className="chart-wrap">
         <MiniCandles candles={signal.candles} signal={signal} showLabels />

@@ -350,6 +350,18 @@ export function clearFundingCache(): void {
   fundingAllCache = null;
 }
 
+/**
+ * 캐시된 펀딩 정보를 **네트워크 호출 없이** 읽는다(v1.2.1 — 진입 전 확인 요약용).
+ *  · 스캔의 `enrichFunding` 이 채운 3분 캐시(개별·전체)만 본다. 없으면 null → 확인창에서 펀딩 줄을 생략한다.
+ *  · 주문·차단 로직은 이 함수를 쓰지 않는다(표시 전용).
+ */
+export function peekFunding(symbol: string): FundingInfo | null {
+  const key = toSymbol(symbol);
+  const one = fundingCache.get(key);
+  if (one) return one.info;
+  return fundingAllCache?.bySymbol.get(key) ?? null;
+}
+
 async function fetchFundingAll(): Promise<Map<string, FundingInfo>> {
   if (fundingAllCache && Date.now() - fundingAllCache.at < FUNDING_TTL_MS) return fundingAllCache.bySymbol;
   const rows = await getJson<Array<Record<string, string>>>('/api/v5/public/funding-rate?instId=ANY');

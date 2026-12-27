@@ -22,6 +22,7 @@ import {
   fetchOpenInterestBoard,
   fetchOrderBook,
   fetchTickers,
+  peekFunding,
   tickOf,
   toInstId,
   toSymbol,
@@ -47,6 +48,29 @@ import {
   volumeMultiple,
 } from '../src/engine/spikeRadar';
 import { labLevels, maxDrawdown, resolveLabTrade, runLab, summarizeLab, type LabTrade } from '../src/engine/backtestLab';
+import {
+  COST_R_ASSUMPTION,
+  COST_R_HIGH,
+  COST_R_WARN,
+  ROUND_TRIP_COST_PCT,
+  SLIPPAGE_PCT,
+  TAKER_FEE_PCT,
+  costROf,
+  costRLevelOf,
+  dataAgeBadgeLabel,
+  dataAgeFromState,
+  dataAgeLevelOf,
+  dataAgeOf,
+  dataAgeShortText,
+  dataAgeThresholdsMin,
+  dataAgeTitle,
+  entryConfirmDangerLine,
+  entryConfirmText,
+  isDangerDataLevel,
+  isStaleDataLevel,
+  stopDistancePct,
+  targetDistancePct,
+} from '../src/lib/entryGuard';
 import { buildHeatCells, heatSectorOf, heatTone, layoutTreemap } from '../src/engine/heatmap';
 import type { Candle, Contract, Ticker } from '../src/engine/types';
 import {
@@ -814,6 +838,273 @@ check(
   '원클릭 주문 marginMode 기본 = 교차',
   /\? MarginMode\.DEFAULT : MarginMode\.of\(marginMode\)/.test(shellSrc) &&
     !/\? "isolated" : marginMode/.test(shellSrc),
+);
+
+/* ================================================================== *
+ * 9) v1.2.1 — 낡은 데이터 가드 · 비용/R · 진입 전 확인 요약 (표시 전용)
+ * ================================================================== */
+
+/* 9-a) 데이터 나이 단계 경계 — 기본 갱신 60초: ≤2분 신선 · ≤5분 주의 · ≤10분 경고 · >10분 위험 */
+const th60 = dataAgeThresholdsMin(60);
+check(
+  '나이(v1.2.1): 기본 임계값 2/5/10분 (60초·0초·30초)',
+  th60.freshMin === 2 &&
+    th60.warnMin === 5 &&
+    th60.staleMin === 10 &&
+    dataAgeThresholdsMin(0).freshMin === 2 &&
+    dataAgeThresholdsMin(30).warnMin === 5,
+  JSON.stringify(th60),
+);
+const th120 = dataAgeThresholdsMin(120);
+const th300 = dataAgeThresholdsMin(300);
+check(
+  '나이(v1.2.1): refreshSec 비례 — 120초 4/10/20분 · 300초 10/25/50분',
+  th120.freshMin === 4 &&
+    th120.warnMin === 10 &&
+    th120.staleMin === 20 &&
+    th300.freshMin === 10 &&
+    th300.warnMin === 25 &&
+    th300.staleMin === 50,
+  `${JSON.stringify(th120)} / ${JSON.stringify(th300)}`,
+);
+const ageBase = 1_700_000_000_000;
+const m = 60_000;
+check(
+  '나이(v1.2.1): 경계 — 2분 이하 신선 · 2분 초과 주의',
+  dataAgeLevelOf(0, th60) === 'fresh' &&
+    dataAgeLevelOf(2 * m, th60) === 'fresh' &&
+    dataAgeLevelOf(2 * m + 1, th60) === 'warn',
+);
+check(
+  '나이(v1.2.1): 경계 — 5분 이하 주의 · 5분 초과 경고',
+  dataAgeLevelOf(5 * m, th60) === 'warn' && dataAgeLevelOf(5 * m + 1, th60) === 'stale',
+);
+check(
+  '나이(v1.2.1): 경계 — 10분 이하 경고 · 10분 초과 위험',
+  dataAgeLevelOf(10 * m, th60) === 'stale' && dataAgeLevelOf(10 * m + 1, th60) === 'danger',
+);
+check(
+  '나이(v1.2.1): 비례 임계값 경계(120초) — 4분/10분/20분',
+  dataAgeLevelOf(4 * m, th120) === 'fresh' &&
+    dataAgeLevelOf(4 * m + 1, th120) === 'warn' &&
+    dataAgeLevelOf(10 * m, th120) === 'warn' &&
+    dataAgeLevelOf(10 * m + 1, th120) === 'stale' &&
+    dataAgeLevelOf(20 * m, th120) === 'stale' &&
+    dataAgeLevelOf(20 * m + 1, th120) === 'danger',
+);
+const a3 = dataAgeOf(ageBase, ageBase + 3 * m + 30_000, 60);
+check(
+  '나이(v1.2.1): dataAgeOf — 3분 30초 → ageMin 3 · warn',
+  !!a3 && a3.ageMin === 3 && a3.level === 'warn' && a3.ageMs === 3 * m + 30_000,
+  JSON.stringify(a3),
+);
+check('나이(v1.2.1): 완료 시각 없으면 null(표시 생략)', dataAgeOf(0, ageBase, 60) === null);
+check(
+  '나이(v1.2.1): dataAgeFromState — finishedAt 우선 · 없으면 tickersAt 폴백',
+  dataAgeFromState({ finishedAt: ageBase, tickersAt: ageBase + 9 * m }, ageBase + 3 * m, 60)?.level === 'warn' &&
+    dataAgeFromState({ finishedAt: 0, tickersAt: ageBase }, ageBase + 3 * m, 60)?.level === 'warn',
+);
+const aFresh = dataAgeOf(ageBase, ageBase + 20_000, 60)!;
+const aWarn = dataAgeOf(ageBase, ageBase + 3 * m, 60)!;
+const aStale = dataAgeOf(ageBase, ageBase + 7 * m, 60)!;
+const aDanger = dataAgeOf(ageBase, ageBase + 12 * m, 60)!;
+check('나이(v1.2.1): 배지 문구 — 신선은 방금 갱신', dataAgeBadgeLabel(aFresh) === '방금 갱신', dataAgeBadgeLabel(aFresh));
+check('나이(v1.2.1): 배지 문구 — 주의 "데이터 3분 전"', dataAgeBadgeLabel(aWarn) === '데이터 3분 전', dataAgeBadgeLabel(aWarn));
+check(
+  '나이(v1.2.1): 배지 문구 — 경고 "오래된 데이터 · 재스캔 권장"',
+  dataAgeBadgeLabel(aStale) === '오래된 데이터 · 재스캔 권장',
+  dataAgeBadgeLabel(aStale),
+);
+check(
+  '나이(v1.2.1): 배지 문구 — 위험은 더 강한 경고(12분 · 재스캔 필요)',
+  aDanger.level === 'danger' && dataAgeBadgeLabel(aDanger).includes('12분 전') && dataAgeBadgeLabel(aDanger).includes('재스캔 필요'),
+  dataAgeBadgeLabel(aDanger),
+);
+check(
+  '나이(v1.2.1): 카드 강조 대상은 5분 초과(경고·위험)만',
+  !isStaleDataLevel('fresh') && !isStaleDataLevel('warn') && isStaleDataLevel('stale') && isStaleDataLevel('danger'),
+);
+check(
+  '나이(v1.2.1): 위험 단계는 10분 초과뿐 · 확인창 빨간 줄도 위험만',
+  !isDangerDataLevel('stale') &&
+    isDangerDataLevel('danger') &&
+    entryConfirmDangerLine(aStale) === null &&
+    !!entryConfirmDangerLine(aDanger) &&
+    dataAgeTitle(aWarn, 120).includes('자동 갱신 120초'),
+);
+
+/* 9-b) 비용/R — 왕복 0.16% ÷ SL 거리%, 0.15R 초과 경고 */
+check(
+  '비용/R(v1.2.1): 왕복 비용 = 테이커 0.05%×2 + 슬리피지 0.03%×2 = 0.16%',
+  TAKER_FEE_PCT === 0.05 && SLIPPAGE_PCT === 0.03 && Math.abs(ROUND_TRIP_COST_PCT - 0.16) < 1e-12,
+  String(ROUND_TRIP_COST_PCT),
+);
+check(
+  '비용/R(v1.2.1): 가정 문구에 계산식 + "펀딩비 제외" 명시',
+  COST_R_ASSUMPTION.includes('0.05%×2') &&
+    COST_R_ASSUMPTION.includes('0.03%×2') &&
+    COST_R_ASSUMPTION.includes('0.16%') &&
+    COST_R_ASSUMPTION.includes('펀딩비 제외'),
+  COST_R_ASSUMPTION,
+);
+check(
+  '비용/R(v1.2.1): 0.15R 경계 — 0.15R 이하는 ok(조용), 초과만 warn',
+  COST_R_WARN === 0.15 &&
+    costRLevelOf(0.15) === 'ok' &&
+    costRLevelOf(0.1500001) === 'warn' &&
+    costRLevelOf(0.19) === 'warn' &&
+    costRLevelOf(COST_R_HIGH) === 'warn' &&
+    costRLevelOf(0.3000001) === 'high',
+);
+const wideCost = costROf({ entry: 100, stop: 96 });
+check(
+  '비용/R(v1.2.1): SL 4% → 0.04R · ok 라벨 "비용/R 0.04R" · 툴팁에 가정',
+  !!wideCost &&
+    Math.abs(wideCost.costR - 0.04) < 1e-12 &&
+    wideCost.level === 'ok' &&
+    wideCost.label === '비용/R 0.04R' &&
+    wideCost.title.includes(COST_R_ASSUMPTION),
+  wideCost?.label,
+);
+const narrowCost = costROf({ entry: 100, stop: 100 - ROUND_TRIP_COST_PCT / 0.19 });
+check(
+  '비용/R(v1.2.1): 0.19R → warn · "비용 대비 손절 좁음 · 0.19R"',
+  !!narrowCost &&
+    Math.abs(narrowCost.costR - 0.19) < 1e-9 &&
+    narrowCost.level === 'warn' &&
+    narrowCost.label === '비용 대비 손절 좁음 · 0.19R',
+  narrowCost?.label,
+);
+const at15 = costROf({ entry: 100, stop: 100 - ROUND_TRIP_COST_PCT / 0.15 });
+const above15 = costROf({ entry: 100, stop: 100 - ROUND_TRIP_COST_PCT / 0.1501 });
+check(
+  '비용/R(v1.2.1): SL 거리로 만든 정확한 0.15R 은 ok · 0.1501R 은 warn',
+  !!at15 && Math.abs(at15.costR - 0.15) < 1e-9 && at15.level === 'ok' && !!above15 && above15.level === 'warn',
+  `${at15?.costR.toFixed(4)} / ${above15?.level}`,
+);
+const shortCost = costROf({ entry: 100, stop: 104 });
+check(
+  '비용/R(v1.2.1): 숏 시그널도 |진입−손절| 로 같은 계산 · TP 거리',
+  !!shortCost &&
+    Math.abs(shortCost.slPct - 4) < 1e-12 &&
+    stopDistancePct({ entry: 100, stop: 104 }) === stopDistancePct({ entry: 100, stop: 96 }) &&
+    targetDistancePct({ entry: 100, target: 108 }) === 8,
+);
+check(
+  '비용/R(v1.2.1): 계산 불가(0·동일가·NaN)면 표시 생략(null)',
+  costROf({ entry: 0, stop: 96 }) === null &&
+    costROf({ entry: 100, stop: 100 }) === null &&
+    costROf({ entry: 100, stop: Number.NaN }) === null &&
+    targetDistancePct({ entry: 100, target: 100 }) === null,
+);
+
+/* 9-c) 진입 전 확인 요약 문구 — 표시 전용, 주문 인자·로직 불변 */
+const cNow = ageBase + 3 * m;
+const cSignal = {
+  base: 'BTC',
+  symbol: 'BTCUSDT',
+  side: 'long' as const,
+  entry: 100,
+  stop: 96,
+  target: 108,
+  tf: '4H' as const,
+  decimals: 2,
+};
+const confirmBasic = entryConfirmText({
+  signal: cSignal,
+  dataAge: dataAgeOf(ageBase, cNow - 2 * m, 60),
+  funding: { ratePct: 0.01, nextUpdate: cNow + 2 * 3_600_000 + 13 * m, interval: 8 },
+  mode: 'live',
+  now: cNow,
+});
+check(
+  '확인창(v1.2.1): 종목·방향·진입가·SL·TP1 요약',
+  confirmBasic.includes('[실거래] BTC 롱 진입 확인 · BTCUSDT 4H') &&
+    confirmBasic.includes('· 종목: BTC (BTCUSDT)') &&
+    confirmBasic.includes('· 방향: 롱 · 매수') &&
+    confirmBasic.includes('· 진입가: 100.00') &&
+    confirmBasic.includes('· SL 거리: 4.00% (96.00)') &&
+    confirmBasic.includes('· TP1 거리: 8.00% (108.00)'),
+  confirmBasic.split('\n').slice(0, 6).join(' / '),
+);
+check(
+  '확인창(v1.2.1): 다음 펀딩(남은 시간 + 현재 rate) · 데이터 나이',
+  confirmBasic.includes('· 다음 펀딩: 2시간 13분 후 · 현재 0.0100% · 8시간 주기') &&
+    confirmBasic.includes('· 데이터 나이: 1분 전'),
+  confirmBasic.split('\n').filter((l) => l.includes('펀딩') || l.includes('데이터 나이')).join(' / '),
+);
+check(
+  '확인창(v1.2.1): 비용/R 0.04R + 가정(펀딩비 제외) 포함 · 마지막 주문 질문',
+  confirmBasic.includes('비용/R 0.04R') && confirmBasic.includes('펀딩비 제외') && confirmBasic.endsWith('이 내용으로 주문할까요?'),
+);
+check(
+  '확인창(v1.2.1): 펀딩 데이터 없으면 펀딩 줄 생략 · 모의 모드 표기',
+  !entryConfirmText({ signal: cSignal, dataAge: aWarn, funding: null, mode: 'demo', now: cNow }).includes('다음 펀딩') &&
+    entryConfirmText({ signal: cSignal, dataAge: aWarn, funding: null, mode: 'demo', now: cNow }).includes('[모의] BTC 롱'),
+);
+const confirmDanger = entryConfirmText({ signal: cSignal, dataAge: aDanger, funding: null, mode: 'live', now: cNow });
+check(
+  '확인창(v1.2.1): 10분 초과면 맨 앞에 경고 한 줄 + 데이터 나이 위험',
+  confirmDanger.startsWith('🚨 데이터 12분 전 — 오래된 데이터입니다.') &&
+    confirmDanger.includes('· 데이터 나이: 12분 전 · 위험'),
+  confirmDanger.split('\n')[0],
+);
+const confirmStale = entryConfirmText({ signal: cSignal, dataAge: aStale, funding: null, mode: 'live', now: cNow });
+check(
+  '확인창(v1.2.1): 5분 초과 10분 이하(경고)는 맨 앞 빨간 줄 없이 데이터 나이만 "오래된 데이터"',
+  !confirmStale.startsWith('🚨') && confirmStale.includes('· 데이터 나이: 7분 전 · 오래된 데이터'),
+);
+const confirmNarrow = entryConfirmText({
+  signal: { ...cSignal, stop: 99.1 },
+  dataAge: aWarn,
+  funding: null,
+  mode: 'live',
+  now: cNow,
+});
+check(
+  '확인창(v1.2.1): 손절 좁은 시그널은 "비용 대비 손절 좁음 · 0.18R" + 펀딩비 제외',
+  confirmNarrow.includes('비용 대비 손절 좁음 · 0.18R') && confirmNarrow.includes('펀딩비 제외'),
+  confirmNarrow.split('\n').find((l) => l.includes('비용 대비')),
+);
+check(
+  '확인창(v1.2.1): 숏 시그널 방향 표기',
+  entryConfirmText({
+    signal: { ...cSignal, side: 'short', stop: 104, target: 92 },
+    dataAge: aWarn,
+    funding: null,
+    mode: 'live',
+    now: cNow,
+  }).includes('· 방향: 숏 · 매도'),
+);
+
+/* 표시 전용 확인 — 주문·차단 로직(autotrade·browserAutoTrade·useAutoTrade)은 entryGuard 를 부르지 않는다 */
+const appSrc = readFileSync('src/App.tsx', 'utf8');
+const autoHookSrc = readFileSync('src/hooks/useAutoTrade.ts', 'utf8');
+const autoLibSrc = readFileSync('src/lib/autotrade.ts', 'utf8');
+const browserAutoSrc = readFileSync('src/lib/browserAutoTrade.ts', 'utf8');
+check(
+  '주문 무변경(v1.2.1): 자동매매·차단 모듈은 entryGuard(나이·비용)를 참조하지 않는다',
+  !autoHookSrc.includes('entryGuard') &&
+    !autoLibSrc.includes('entryGuard') &&
+    !browserAutoSrc.includes('entryGuard') &&
+    !autoHookSrc.includes('dataAge') &&
+    !autoLibSrc.includes('costROf'),
+);
+check(
+  '주문 무변경(v1.2.1): App 확인창은 window.confirm 후 기존 quickOrder(signal)만 그대로 호출',
+  appSrc.includes('if (!window.confirm(text)) return;') &&
+    appSrc.includes('void autoTrade.quickOrder(signal).then((res) => {') &&
+    appSrc.includes('entryConfirmText({'),
+);
+check(
+  '주문 무변경(v1.2.1): quickOrder 경로에는 확인창 외 차단·조건 추가 없음',
+  !/const quickOrder = useCallback\([\s\S]*?window\.confirm/.test(autoHookSrc.slice(autoHookSrc.indexOf('const quickOrder'))),
+);
+const cachedFunding = await fetchFundingOne('BTCUSDT', true);
+const peekedFunding = peekFunding('BTCUSDT');
+check(
+  '펀딩 캐시(v1.2.1): peekFunding(네트워크 없음) → 최근 fetchFundingOne 결과와 동일',
+  !!cachedFunding && !!peekedFunding && peekedFunding.nextUpdate === cachedFunding.nextUpdate && peekedFunding.rate === cachedFunding.rate,
 );
 
 console.log(`\nOKX 어댑터·인텔리전스 검증: ${pass}/${pass + fails.length} 통과`);

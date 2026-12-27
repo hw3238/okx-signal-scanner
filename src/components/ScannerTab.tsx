@@ -3,7 +3,13 @@ import type { Contract, Signal } from '../engine/types';
 import type { ScanState } from '../hooks/useScanner';
 import { BENCH_GATE, MIN_WINRATE } from '../engine/backtest';
 import { favoriteKey, type FavoriteEntry } from '../lib/favorites';
-import { fmtPct, tfLabel } from '../lib/format';
+import { fmtPct, fmtTime, tfLabel } from '../lib/format';
+import {
+  dataAgeBadgeLabel,
+  dataAgeFromState,
+  dataAgeTitle,
+  isStaleDataLevel,
+} from '../lib/entryGuard';
 import type { Settings } from '../lib/storage';
 import { signalKey, type MyTrade } from '../lib/storage';
 import { recommendLeverage } from '../lib/profile';
@@ -107,6 +113,15 @@ export function ScannerTab({
   const [favOnly, setFavOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [visible, setVisible] = useState(PAGE_SIZE);
+  /** 1분마다 다시 재는 시계 — 데이터 나이 배지(v1.2.1). 스캔이 끝날 때도 즉시 맞춘다. */
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [state.finishedAt, state.tickersAt, state.status]);
 
   const terms = useMemo(() => queryTerms(query), [query]);
 
@@ -246,6 +261,17 @@ export function ScannerTab({
     return `⚡ ${sec}초 완료`;
   })();
 
+  /* ---------- v1.2.1 낡은 데이터 가드 — 표시 전용(시그널·주문 조건 불변) ---------- */
+  const dataAge = dataAgeFromState(state, nowMs, settings.refreshSec);
+  const ageLevel = scanning ? 'scanning' : dataAge?.level ?? null;
+  const ageLabel = scanning ? `갱신 중 ${pct}%` : dataAge ? dataAgeBadgeLabel(dataAge) : null;
+  const lastScanAt = state.finishedAt > 0 ? state.finishedAt : state.tickersAt;
+  /** 5분 임계값(경고·위험)을 넘은 데이터 — 카드에 경고 배지를 붙인다. 스캔 중에는 진행 표시 유지 */
+  const cardDataAge =
+    !scanning && dataAge && isStaleDataLevel(dataAge.level)
+      ? { level: dataAge.level, ageMin: dataAge.ageMin }
+      : null;
+
   const leverageFor = (signal: Signal): number =>
     settings.leverageMode === 'auto'
       ? recommendLeverage(signal, account.equity, contractBySymbol.get(signal.symbol)?.maxLever).leverage
@@ -272,6 +298,26 @@ export function ScannerTab({
             <span className="source-chip" data-scan-source title="지금 시세를 받고 있는 실제 데이터 출처">
               {marketSourceLabel(state.source)}
             </span>
+            {ageLabel && ageLevel && (
+              <span
+                className={`age-chip ${ageLevel}`}
+                data-age-badge={ageLevel}
+                data-age-min={dataAge ? dataAge.ageMin : undefined}
+                data-scan-finished-at={lastScanAt || undefined}
+                title={
+                  scanning
+                    ? '새 스캔 진행 중 — 끝나면 마지막 갱신 시각이 바뀝니다'
+                    : dataAge
+                      ? dataAgeTitle(dataAge, settings.refreshSec)
+                      : undefined
+                }
+              >
+                {!scanning && lastScanAt > 0 && (
+                  <span className="age-when">{fmtTime(lastScanAt)} 갱신</span>
+                )}
+                <b>{ageLabel}</b>
+              </span>
+            )}
             <button className={`rescan ${scanning ? 'busy' : ''}`} onClick={onRescan} disabled={scanning}>
               <RefreshIcon size={16} />
               {scanning ? `${pct}%` : '실시간 갱신'}
@@ -506,6 +552,7 @@ export function ScannerTab({
             stale={row.stale}
             autoArmed={row.armed}
             armedRestored={row.reconstructed}
+            dataAge={cardDataAge}
             onQuickOrder={onQuickOrder}
             quickOrderMode={quickOrderMode}
             quickOrderBusy={!!quickOrderSymbol && quickOrderSymbol === row.signal.symbol}

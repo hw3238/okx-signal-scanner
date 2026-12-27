@@ -487,6 +487,157 @@ textarea {
   letter-spacing: -0.01em;
 }
 
+/* =========================================================
+   🛡️ v1.2.1 낡은 데이터 가드 · 비용/R 배지 (표시 전용)
+   ========================================================= */
+.age-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--ink-2);
+}
+
+.age-chip .age-when {
+  font-weight: 600;
+  color: var(--sub);
+}
+
+.age-chip.fresh {
+  color: var(--up);
+  border-color: color-mix(in srgb, var(--up) 30%, transparent);
+  background: var(--up-soft);
+}
+
+.age-chip.warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-soft);
+}
+
+.age-chip.stale {
+  color: var(--down);
+  border-color: color-mix(in srgb, var(--down) 45%, transparent);
+  background: var(--down-soft);
+  font-weight: 800;
+  animation: age-pulse 1.8s infinite;
+}
+
+.age-chip.danger {
+  color: #fff;
+  border-color: #ff2d4d;
+  background: #c81e3c;
+  box-shadow: 0 0 0 2px rgba(255, 45, 77, 0.25);
+  font-weight: 800;
+}
+
+.age-chip.scanning {
+  color: var(--ink-2);
+}
+
+@keyframes age-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 77, 106, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 77, 106, 0);
+  }
+}
+
+.signal-card.data-stale {
+  border-color: color-mix(in srgb, var(--down) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--down) 28%, transparent),
+    0 14px 28px -22px color-mix(in srgb, var(--down) 55%, transparent);
+}
+
+.data-stale-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--down-soft);
+  border: 1px solid color-mix(in srgb, var(--down) 35%, transparent);
+}
+
+.data-stale-ribbon b {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--down);
+  white-space: nowrap;
+}
+
+.data-stale-ribbon span {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+
+.data-stale-ribbon.danger {
+  background: color-mix(in srgb, var(--down) 22%, transparent);
+  border-color: var(--down);
+}
+
+.data-stale-ribbon.danger b {
+  color: #fff;
+  background: var(--down);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.rr-pill.cost-r {
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-pill.cost-r.ok {
+  color: var(--sub);
+  background: transparent;
+  border-color: var(--line);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rr-pill.cost-r.warn {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  font-weight: 800;
+}
+
+.rr-pill.cost-r.high {
+  color: #fff;
+  background: var(--down);
+  border-color: var(--down);
+  font-weight: 800;
+}
+
+.cost-r-note {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--sub);
+}
+
+.cost-r-note.warn {
+  color: color-mix(in srgb, var(--amber) 82%, var(--ink));
+}
+
+.cost-r-note.high {
+  color: var(--down);
+  font-weight: 700;
+}
+
 /* 앱 안에서 바로 업데이트 — 진행률 */
 .apk-update {
   background: var(--blue-soft);
