@@ -14,8 +14,11 @@ import {
   estimateLongSharePct,
   fetchCandles,
   fetchCandlesBar,
+  clearFundingCache,
   fetchContracts,
+  fetchFundingBoard,
   fetchFundingOne,
+  fundingInfoFromRow,
   fetchOpenInterestBoard,
   fetchOrderBook,
   fetchTickers,
@@ -91,6 +94,176 @@ check('펀딩: 0.05%(8h) 극단', isExtremeFunding(0.05, 8) && isExtremeFunding(
 check('펀딩: 0.04% 는 극단 아님', !isExtremeFunding(0.04, 8));
 check('펀딩: 카운트다운 표기', countdownText(Date.now() + 3_600_000 + 120_000).includes('시간'), countdownText(Date.now() + 3_600_000));
 check('펀딩: 남은 시간 0 이면 0초', countdownText(Date.now() - 1000, Date.now()).includes('0'));
+
+/* 3-b) v1.2.0 — 펀딩 '다음 정산' 은 fundingTime (OKX 는 nextFundingTime 이 그다음 회차) */
+const fnow = 1_800_000_000_000;
+const fRow = (over: Record<string, string> = {}) => ({
+  instId: 'BTC-USDT-SWAP',
+  fundingRate: '0.0001',
+  fundingTime: String(fnow + 20 * 60_000),
+  nextFundingTime: String(fnow + 8 * 3_600_000 + 20 * 60_000),
+  prevFundingTime: String(fnow - 7 * 3_600_000 - 40 * 60_000),
+  ...over,
+});
+const fInfo = fundingInfoFromRow(fRow(), fnow);
+check(
+  '펀딩(v1.2.0): 다음 정산 = fundingTime(20분 뒤) — nextFundingTime(8h) 아님',
+  !!fInfo && fInfo.nextUpdate === fnow + 20 * 60_000 && fInfo.remaining === 20 * 60_000,
+  JSON.stringify(fInfo),
+);
+check(
+  '펀딩(v1.2.0): 카운트다운 표시 = 20분 00초',
+  !!fInfo && countdownText(fInfo.nextUpdate, fnow) === '20분 00초',
+  fInfo ? countdownText(fInfo.nextUpdate, fnow) : '',
+);
+check('펀딩(v1.2.0): 정산 주기 = nextFundingTime − fundingTime (8h)', fInfo?.interval === 8, String(fInfo?.interval));
+check('펀딩(v1.2.0): fundingRate 는 % 원값 그대로', Math.abs((fInfo?.rate ?? 0) - 0.01) < 1e-12, String(fInfo?.rate));
+check(
+  '펀딩(v1.2.0): 4시간 주기',
+  fundingInfoFromRow(
+    fRow({ fundingTime: String(fnow + 10 * 60_000), nextFundingTime: String(fnow + 4 * 3_600_000 + 10 * 60_000) }),
+    fnow,
+  )?.interval === 4,
+);
+const fPassed = fundingInfoFromRow(
+  fRow({ fundingTime: String(fnow - 1_000), nextFundingTime: String(fnow + 8 * 3_600_000) }),
+  fnow,
+);
+check(
+  '펀딩(v1.2.0): fundingTime 이 이미 지났으면 nextFundingTime 폴백',
+  fPassed?.nextUpdate === fnow + 8 * 3_600_000,
+  JSON.stringify(fPassed),
+);
+const fFallbackPrev = fundingInfoFromRow(
+  { fundingRate: '0.0002', fundingTime: String(fnow + 3_600_000), nextFundingTime: '', prevFundingTime: String(fnow - 3 * 3_600_000) },
+  fnow,
+);
+check(
+  '펀딩(v1.2.0): nextFundingTime 없으면 fundingTime − prevFundingTime 로 주기(4h)',
+  fFallbackPrev?.interval === 4 && fFallbackPrev?.nextUpdate === fnow + 3_600_000,
+  JSON.stringify(fFallbackPrev),
+);
+
+/* 3-c) v1.2.0 — 펀딩보드 instId=ANY 1회 호출 · 필터 · 폴백 (fetch 모의) */
+const realFetch = globalThis.fetch;
+let mockCalls: string[] = [];
+const mkRow = (instId: string, over: Record<string, string> = {}) => ({
+  instId,
+  fundingRate: '0.0001',
+  fundingTime: String(fnow + 20 * 60_000),
+  nextFundingTime: String(fnow + 8 * 3_600_000 + 20 * 60_000),
+  prevFundingTime: String(fnow - 8 * 3_600_000 + 20 * 60_000),
+  ...over,
+});
+const jsonRes = (body: unknown) =>
+  ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body }) as unknown as Response;
+clearFundingCache();
+try {
+  // (1) ANY 실패 → 종목별 호출 폴백
+  mockCalls = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    mockCalls.push(url);
+    if (url.includes('instId=ANY')) return jsonRes({ code: '51000', msg: 'mock any failure', data: [] });
+    const instId = decodeURIComponent(url.split('instId=')[1] ?? '');
+    return jsonRes({ code: '0', msg: '', data: [mkRow(instId)] });
+  }) as typeof fetch;
+  const fbFallback = await fetchFundingBoard(['FNAAUSDT', 'FNABUSDT'], 100);
+  check(
+    '펀딩보드(v1.2.0): ANY 실패 시 개별 호출로 폴백',
+    mockCalls.length === 3 &&
+      mockCalls[0].includes('instId=ANY') &&
+      fbFallback.size === 2 &&
+      fbFallback.get('FNAAUSDT')?.nextUpdate === fnow + 20 * 60_000,
+    `호출 ${mockCalls.length}회 · ${[...fbFallback.keys()].join(',')}`,
+  );
+
+  // (2) ANY 성공 → 1회 호출 · 요청 종목 집합만 · 주식/지수/원자재·비USDT 제외 · 3분 캐시
+  clearFundingCache();
+  mockCalls = [];
+  const anyRows = [
+    mkRow('BTC-USDT-SWAP', { fundingRate: '0.0001', fundingTime: String(fnow + 20 * 60_000) }),
+    mkRow('ETH-USDT-SWAP', {
+      fundingRate: '-0.0002',
+      fundingTime: String(fnow + 10 * 60_000),
+      nextFundingTime: String(fnow + 4 * 3_600_000 + 10 * 60_000),
+      prevFundingTime: String(fnow - 4 * 3_600_000 + 10 * 60_000),
+    }),
+    mkRow('SOL-USDT-SWAP', { fundingRate: '0.0003' }),
+    mkRow('AAPL-USDT-SWAP', { fundingRate: '0.005' }),
+    mkRow('XAU-USDT-SWAP', { fundingRate: '0.006' }),
+    mkRow('SKHYNIX-USDT-SWAP', { fundingRate: '0.007' }),
+    mkRow('BTC-USD_UM_XPERP', { fundingRate: '0.008' }),
+    mkRow('BTC-USDC-SWAP', { fundingRate: '0.009' }),
+  ];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    mockCalls.push(url);
+    if (url.includes('instId=ANY')) return jsonRes({ code: '0', msg: '', data: anyRows });
+    const instId = decodeURIComponent(url.split('instId=')[1] ?? '');
+    return jsonRes({ code: '0', msg: '', data: [mkRow(instId, { fundingRate: '0.004' })] });
+  }) as typeof fetch;
+  const fbAny = await fetchFundingBoard(['BTCUSDT', 'ETHUSDT'], 100);
+  check(
+    '펀딩보드(v1.2.0): ANY 1회 호출로 충족(개별 호출 0)',
+    mockCalls.length === 1 && mockCalls[0].includes('/api/v5/public/funding-rate?instId=ANY'),
+    `호출 ${mockCalls.length}회`,
+  );
+  check(
+    '펀딩보드(v1.2.0): 요청 종목만 채택 — 미요청 SOL·주식 AAPL·원자재 XAU 제외',
+    fbAny.size === 2 &&
+      fbAny.has('BTCUSDT') &&
+      fbAny.has('ETHUSDT') &&
+      !fbAny.has('SOLUSDT') &&
+      !fbAny.has('AAPLUSDT') &&
+      !fbAny.has('XAUUSDT') &&
+      !fbAny.has('SKHYNIXUSDT') &&
+      !fbAny.has('BTCUSD'),
+    [...fbAny.keys()].join(','),
+  );
+  check(
+    '펀딩보드(v1.2.0): ANY 행 파싱 — BTC nextUpdate=fundingTime·rate 0.01% · ETH 4h 주기',
+    fbAny.get('BTCUSDT')?.nextUpdate === fnow + 20 * 60_000 &&
+      Math.abs((fbAny.get('BTCUSDT')?.rate ?? 0) - 0.01) < 1e-9 &&
+      fbAny.get('ETHUSDT')?.interval === 4 &&
+      Math.abs((fbAny.get('ETHUSDT')?.rate ?? 0) + 0.02) < 1e-9,
+    JSON.stringify({ btc: fbAny.get('BTCUSDT'), eth: fbAny.get('ETHUSDT') }),
+  );
+  const fbCached = await fetchFundingBoard(['SOLUSDT'], 100);
+  check(
+    '펀딩보드(v1.2.0): 3분 캐시 — 재호출 네트워크 0회',
+    mockCalls.length === 1 && fbCached.get('SOLUSDT')?.nextUpdate === fnow + 20 * 60_000,
+    `호출 ${mockCalls.length}회`,
+  );
+  const fbMissing = await fetchFundingBoard(['LINKUSDT'], 100);
+  check(
+    '펀딩보드(v1.2.0): ANY 에 없던 종목은 개별 호출로 보완',
+    mockCalls.length === 2 &&
+      mockCalls[1].includes('LINK-USDT-SWAP') &&
+      Math.abs((fbMissing.get('LINKUSDT')?.rate ?? 0) - 0.4) < 1e-9,
+    `호출 ${mockCalls.length}회 · ${JSON.stringify(fbMissing.get('LINKUSDT'))}`,
+  );
+
+  // (3) ANY 응답에 코인이 없으면(형식 오류) → 개별 호출 폴백
+  clearFundingCache();
+  mockCalls = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    mockCalls.push(url);
+    if (url.includes('instId=ANY')) return jsonRes({ code: '0', msg: '', data: [mkRow('AAPL-USDT-SWAP')] });
+    const instId = decodeURIComponent(url.split('instId=')[1] ?? '');
+    return jsonRes({ code: '0', msg: '', data: [mkRow(instId)] });
+  }) as typeof fetch;
+  const fbEmptyAny = await fetchFundingBoard(['BTCTESTUSDT'], 100);
+  check(
+    '펀딩보드(v1.2.0): ANY 에 코인이 없으면 개별 호출 폴백',
+    mockCalls.length === 2 && mockCalls[0].includes('instId=ANY') && fbEmptyAny.has('BTCTESTUSDT'),
+    `호출 ${mockCalls.length}회`,
+  );
+} finally {
+  globalThis.fetch = realFetch;
+  clearFundingCache();
+}
 
 /* 4) 롱숏 */
 check('롱숏: 1.3 → 롱 편향', biasOf(1.3) === 'long');
@@ -183,6 +356,41 @@ check('실 API: 450봉 페이지네이션', long150.length >= 400, `${long150.le
 
 const funding = await fetchFundingOne('BTCUSDT', true);
 check('실 API: 펀딩', !!funding && Number.isFinite(funding.rate) && funding.nextUpdate > 0, JSON.stringify(funding));
+
+/* v1.2.0 — 실 API: 펀딩 ANY 1회 호출 = 종목별 호출 (BTC·ETH·SOL + 무작위 5종) */
+const eqSymbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+const eqPool = tickers
+  .filter((t) => !eqSymbols.includes(t.symbol) && t.quoteVolume > 1_000_000)
+  .map((t) => t.symbol);
+for (let i = 0; i < 5 && eqPool.length > 0; i += 1) {
+  eqSymbols.push(eqPool.splice(Math.floor(Math.random() * eqPool.length), 1)[0]);
+}
+let eqOk = false;
+let eqDetail = '';
+for (let attempt = 0; attempt < 2 && !eqOk; attempt += 1) {
+  clearFundingCache();
+  const eqBoard = await fetchFundingBoard(eqSymbols, 100);
+  const diffs: string[] = [];
+  for (const sym of eqSymbols) {
+    const one = await fetchFundingOne(sym, true);
+    const any = eqBoard.get(sym);
+    if (!one || !any) {
+      diffs.push(`${sym} 누락`);
+      continue;
+    }
+    if (Math.abs(one.rate - any.rate) > 1e-12 || one.interval !== any.interval || one.nextUpdate !== any.nextUpdate) {
+      diffs.push(
+        `${sym} ANY(${any.rate}/${any.interval}/${any.nextUpdate}) ≠ 개별(${one.rate}/${one.interval}/${one.nextUpdate})`,
+      );
+    }
+  }
+  eqOk = diffs.length === 0;
+  eqDetail = eqOk
+    ? `${eqSymbols.length}종목 일치 — ${eqSymbols.join(', ')}${attempt ? ' (스냅샷 갱신 후 재시도)' : ''}`
+    : diffs.join(' · ');
+}
+clearFundingCache();
+check('실 API: 펀딩 ANY ↔ 종목별 rate·interval·nextUpdate 동일', eqOk, eqDetail);
 const oi = await fetchOpenInterestBoard();
 check('실 API: OI 전 종목', oi.size > 100 && (oi.get('BTCUSDT') ?? 0) > 0, `${oi.size}종목`);
 const bookLive = await fetchOrderBook('BTCUSDT', 20);

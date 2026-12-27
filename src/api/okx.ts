@@ -285,6 +285,38 @@ export interface FundingInfo {
 const fundingCache = new Map<string, { at: number; info: FundingInfo }>();
 const FUNDING_TTL_MS = 3 * 60_000;
 
+/**
+ * 펀딩 응답 한 행 → FundingInfo.
+ *  · OKX 는 **`fundingTime` 이 다음 정산 시각**, `nextFundingTime` 은 그다음 회차다
+ *    (2026-12-27 실측 — prevFundingTime ≤ ts ≤ fundingTime ≤ nextFundingTime, USDT 스왑 558/558).
+ *    바이낸스·바이비트의 `nextFundingTime` 과 이름 뜻이 달라 그대로 쓰면 카운트다운이 4·8시간 길어진다.
+ *    → nextUpdate 는 fundingTime 이 아직 미래면 fundingTime, 이미 지났으면 nextFundingTime 으로 폴백.
+ *  · 정산 주기(interval)는 기존 식 `nextFundingTime − fundingTime`(실측 8h 일치), 없으면 직전 간격
+ *    `fundingTime − prevFundingTime`, 둘 다 없으면 8시간.
+ *  · `rate` 는 OKX 원값(%) 그대로 — 8시간 환산은 호출부가 interval 로 한다.
+ */
+export function fundingInfoFromRow(row: Record<string, string>, now = Date.now()): FundingInfo | null {
+  const raw = Number(row.fundingRate);
+  if (!Number.isFinite(raw)) return null;
+  const fundingTime = Number(row.fundingTime) || 0;
+  const nextFundingTime = Number(row.nextFundingTime) || 0;
+  const prevFundingTime = Number(row.prevFundingTime) || 0;
+  const gap =
+    fundingTime > 0 && nextFundingTime > fundingTime
+      ? (nextFundingTime - fundingTime) / 3_600_000
+      : fundingTime > prevFundingTime
+        ? (fundingTime - prevFundingTime) / 3_600_000
+        : 0;
+  const interval = gap >= 1 && gap <= 12 ? Math.round(gap * 10) / 10 : 8;
+  const nextUpdate = fundingTime > now ? fundingTime : nextFundingTime > 0 ? nextFundingTime : fundingTime;
+  return {
+    rate: raw * 100,
+    interval,
+    nextUpdate,
+    remaining: nextUpdate > 0 ? Math.max(0, nextUpdate - now) : 0,
+  };
+}
+
 export async function fetchFundingOne(symbol: string, force = false): Promise<FundingInfo | null> {
   const key = toSymbol(symbol);
   const cached = fundingCache.get(key);
@@ -295,17 +327,8 @@ export async function fetchFundingOne(symbol: string, force = false): Promise<Fu
     );
     const row = rows[0];
     if (!row) return cached?.info ?? null;
-    const raw = Number(row.fundingRate);
-    if (!Number.isFinite(raw)) return cached?.info ?? null;
-    const next = Number(row.nextFundingTime) || 0;
-    const current = Number(row.fundingTime) || 0;
-    const hours = current > 0 && next > current ? (next - current) / 3_600_000 : 8;
-    const info: FundingInfo = {
-      rate: raw * 100,
-      interval: hours >= 1 && hours <= 12 ? Math.round(hours * 10) / 10 : 8,
-      nextUpdate: next,
-      remaining: next > 0 ? Math.max(0, next - Date.now()) : 0,
-    };
+    const info = fundingInfoFromRow(row);
+    if (!info) return cached?.info ?? null;
     fundingCache.set(key, { at: Date.now(), info });
     return info;
   } catch {
@@ -314,15 +337,72 @@ export async function fetchFundingOne(symbol: string, force = false): Promise<Fu
 }
 
 /**
- * 여러 종목 펀딩 한꺼번에 — OKX 는 전체 조회 API 가 없어 종목별로 부른다.
- *  · 표·레이더는 유동성 상위만 보므로 호출 수를 제한한다(기본 100종목·동시 6).
- *  · 3분 캐시라 화면 갱신 주기(60~120초)마다 전부 다시 부르지 않는다.
+ * OKX 전체 펀딩(`instId=ANY`) 1회 응답 — 3분 캐시(실측 847행·416KB·0.17초, CORS 허용).
+ *  · 응답에는 USDT 스왑 외에 USD·USD_UM_XPERP 상품과 토큰화 주식·지수·원자재가 섞여 있다
+ *    (`instCategory` 필드가 없으므로 이름 기반 `isOkxEquity`·`isFxSymbol`·`isStockSymbol` 로 코인만 남긴다).
+ *  · 코인이 한 종목도 없으면 형식 오류로 보고 throw — 호출부가 종목별 호출로 폴백한다.
+ */
+let fundingAllCache: { at: number; bySymbol: Map<string, FundingInfo> } | null = null;
+
+/** 테스트용 — 펀딩 캐시(개별·전체)를 비운다. 앱 코드에서는 부르지 않는다. */
+export function clearFundingCache(): void {
+  fundingCache.clear();
+  fundingAllCache = null;
+}
+
+async function fetchFundingAll(): Promise<Map<string, FundingInfo>> {
+  if (fundingAllCache && Date.now() - fundingAllCache.at < FUNDING_TTL_MS) return fundingAllCache.bySymbol;
+  const rows = await getJson<Array<Record<string, string>>>('/api/v5/public/funding-rate?instId=ANY');
+  if (!Array.isArray(rows)) throw new Error('펀딩 전체 응답 형식 오류');
+  const now = Date.now();
+  const bySymbol = new Map<string, FundingInfo>();
+  for (const row of rows) {
+    const instId = String(row.instId ?? '');
+    if (!instId.endsWith('-USDT-SWAP')) continue;
+    const base = instId.split('-')[0];
+    if (isOkxEquity(base)) continue;
+    if (isFxSymbol(`${base}USDT`) || isStockSymbol(`${base}USDT`)) continue;
+    const info = fundingInfoFromRow(row, now);
+    if (info) bySymbol.set(toSymbol(instId), info);
+  }
+  if (bySymbol.size === 0) throw new Error('펀딩 전체 응답에 코인 없음');
+  fundingAllCache = { at: now, bySymbol };
+  return bySymbol;
+}
+
+/**
+ * 여러 종목 펀딩 한꺼번에.
+ *  · ① `instId=ANY` 1회 호출(3분 캐시)에서 **요청한 종목 집합만** 채택한다 — 종목별 최대 100~150회 호출 대체.
+ *  · ② ANY 가 실패하거나 응답에 없던 종목은 기존 종목별 `fetchFundingOne`(동시 6 · 3분 캐시)으로 채운다.
+ *  · 표·레이더는 유동성 상위만 보므로 대상 수는 기존처럼 `limit`(기본 100)으로 묶는다.
  */
 export async function fetchFundingBoard(symbols: string[], limit = 100): Promise<Map<string, FundingInfo>> {
   const targets = [...new Set(symbols.map(toSymbol))].slice(0, limit);
-  const rows = await mapLimit(targets, 6, async (symbol) => [symbol, await fetchFundingOne(symbol)] as const);
   const map = new Map<string, FundingInfo>();
-  for (const [symbol, info] of rows) if (info) map.set(symbol, info);
+  if (targets.length === 0) return map;
+
+  let missing: string[] = targets;
+  try {
+    const all = await fetchFundingAll();
+    const at = fundingAllCache?.at ?? Date.now();
+    missing = [];
+    for (const symbol of targets) {
+      const info = all.get(symbol);
+      if (info) {
+        map.set(symbol, info);
+        fundingCache.set(symbol, { at, info });
+      } else {
+        missing.push(symbol);
+      }
+    }
+  } catch {
+    /* ANY 실패 — 아래 종목별 호출로 폴백 */
+  }
+
+  if (missing.length > 0) {
+    const rows = await mapLimit(missing, 6, async (symbol) => [symbol, await fetchFundingOne(symbol)] as const);
+    for (const [symbol, info] of rows) if (info) map.set(symbol, info);
+  }
   return map;
 }
 

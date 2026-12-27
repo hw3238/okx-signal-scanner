@@ -325,7 +325,7 @@ export default function App() {
       return;
     }
     if (!prevView && menuView) {
-      hubScrollRef.current = window.scrollY;
+      // 허브 위치는 openMenuView 가 '화면이 짧아지기 전'에 이미 기억했다 — 여기서 다시 읽으면 잘린 값이 된다.
       window.scrollTo(0, 0);
       return;
     }
@@ -334,10 +334,14 @@ export default function App() {
     }
   }, [tab, menuView]);
 
-  /** 메뉴 하위 화면 전환 */
-  const openMenuView = useCallback((next: MenuView | null) => {
-    setMenuView(next);
-  }, []);
+  /** 메뉴 하위 화면 전환 — 허브를 떠나는 순간의 스크롤을 먼저 기억한다(화면이 짧아지면 브라우저가 위치를 잘라 버린다). */
+  const openMenuView = useCallback(
+    (next: MenuView | null) => {
+      if (next && menuView === null) hubScrollRef.current = window.scrollY;
+      setMenuView(next);
+    },
+    [menuView],
+  );
 
   /**
    * 🔒 진입 게이트(v1.5.8) — 화면 순서: 계정 확인 → 회원가입/로그인 → 거래소 선택 → 앱.

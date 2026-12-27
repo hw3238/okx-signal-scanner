@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.1.6 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.2.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,16 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.2.0 — 펀딩 정산 카운트다운 수정 · 펀딩보드 ANY 1회 호출 · 허브 스크롤 보정
+
+라이브 실측으로 확인한 표시 버그와 요청 낭비를 고친 작은 패치다. 자동매매 로직(`autotrade.ts`·`browserAutoTrade.ts`·`useAutoTrade.ts`·`AutoTradeTab`)은 건드리지 않았다.
+
+- **펀딩 '다음 정산' 카운트다운** — OKX `/api/v5/public/funding-rate` 응답은 `prevFundingTime ≤ ts ≤ fundingTime ≤ nextFundingTime` 순서이고 **다음 정산 시각은 `fundingTime`**(실측 USDT 스왑 558/558). 기존 코드는 `nextFundingTime` 을 써서 카운트다운이 4·8시간 길게 나오던 것을 `fundingInfoFromRow` 로 고쳐, `fundingTime` 이 미래면 그것을, 이미 지났으면 `nextFundingTime` 으로 폴백한다. 정산 주기(`interval`)는 기존 식 `nextFundingTime − fundingTime` 유지(없으면 `fundingTime − prevFundingTime` 폴백). `fundingRate` 값과 `alertBridge` 의 `funding_hot` 판정(rate·interval 만 사용)은 그대로다.
+- **펀딩보드 `instId=ANY` 단일 호출** — `fetchFundingBoard` 가 종목별 `fetchFundingOne` 을 최대 100~150회 부르던 것을 `GET /api/v5/public/funding-rate?instId=ANY` 1회(3분 캐시)로 바꿨다. 응답 847행에는 토큰화 주식·지수·원자재·비USDT 상품이 섞여 있어 `isOkxEquity`·`isFxSymbol`·`isStockSymbol` 로 거르고 **요청한 종목 집합만** 채택한다. ANY 가 실패하거나 응답에 없는 종목은 기존 종목별 호출(동시 6 · 3분 캐시)로 폴백.
+- **메뉴 허브 스크롤 위치 기억** — `openMenuView` 가 상태를 바꾸기 **전에** `hubScrollRef.current = window.scrollY` 를 잡고, effect 는 도구를 열 때 맨 위로만 스크롤한다(화면이 짧아진 뒤 읽어 잘린 위치가 저장되던 문제).
+
+검증: `npm run build` · `check:okx` · `check:surge` · `check:alerts` · `check:features` · `check:autotrade` · `check:stops` · 기타 회귀 체크 통과. ANY ↔ 종목별 호출 `fundingRate`·`fundingTime`·`nextUpdate` 동치 대조(BTC·ETH·SOL + 무작위 5종) 통과.
 
 ### v1.1.6 — 같은 종목 중복 진입 허용(기본 켜짐, 토글 가능)
 
