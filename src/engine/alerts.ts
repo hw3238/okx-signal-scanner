@@ -94,7 +94,7 @@ export const ALERT_DEFAULTS: Record<AlertKind, number> = {
   funding_hot: 0.1,
 };
 
-/** 백그라운드 감시 4종 + 마스터 스위치 */
+/** 백그라운드 감시 3종 + 마스터 스위치 */
 export interface AlertSettings {
   /** 백그라운드 폰 알림 마스터 — 꺼지면 네이티브 서비스도 멈춘다 */
   master: boolean;
@@ -104,8 +104,6 @@ export interface AlertSettings {
   custom: boolean;
   /** 경제지표 발표 알림 */
   macro: boolean;
-  /** 코인 뉴스 속보 알림 */
-  news: boolean;
   /** 시그널 알림 대상 범위 */
   target: 'top3' | 'majors' | 'all';
   /** 경제지표 몇 분 전에 알릴지 */
@@ -121,7 +119,6 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   signal: true,
   custom: true,
   macro: true,
-  news: false,
   target: 'majors',
   macroLeadMin: 30,
   refreshSec: 90,
@@ -148,7 +145,6 @@ export function normalizeAlertSettings(raw: Partial<AlertSettings> | null | unde
     signal: bool(src.signal, DEFAULT_ALERT_SETTINGS.signal),
     custom: bool(src.custom, DEFAULT_ALERT_SETTINGS.custom),
     macro: bool(src.macro, DEFAULT_ALERT_SETTINGS.macro),
-    news: bool(src.news, DEFAULT_ALERT_SETTINGS.news),
     target,
     // 숫자는 범위 안으로 당겨 넣고(10초 → 60초), 숫자가 아니면 기본값
     macroLeadMin: Number.isFinite(lead)
@@ -163,16 +159,15 @@ export function normalizeAlertSettings(raw: Partial<AlertSettings> | null | unde
 
 /** 켜진 감시가 하나라도 있는가 — 네이티브 서비스를 띄울지 결정 */
 export function anyAlertOn(s: AlertSettings): boolean {
-  return s.master && (s.signal || s.custom || s.macro || s.news);
+  return s.master && (s.signal || s.custom || s.macro);
 }
 
 /** 서비스가 지금 실제로 감시해야 하는 항목(마스터 반영) — 화면 배지·서비스 상태 표기용 */
-export function activeChannels(s: AlertSettings): { signal: boolean; custom: boolean; macro: boolean; news: boolean } {
+export function activeChannels(s: AlertSettings): { signal: boolean; custom: boolean; macro: boolean } {
   return {
     signal: s.master && s.signal,
     custom: s.master && s.custom,
     macro: s.master && s.macro,
-    news: s.master && s.news,
   };
 }
 

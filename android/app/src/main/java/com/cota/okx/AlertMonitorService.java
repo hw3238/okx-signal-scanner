@@ -38,16 +38,15 @@ import java.util.Set;
 /**
  * 🔔 COTA 백그라운드 알림 감시 서비스 (v1.5.8 · 포그라운드).
  *
- *  · WebView(앱 화면)가 꺼져도 살아 있으면서 60~120초마다 4종 알림을 확인한다.
+ *  · WebView(앱 화면)가 꺼져도 살아 있으면서 60~120초마다 3종 알림을 확인한다.
  *  · **자동매매(AutoTradeService)와 완전히 별개** — 주문을 내지 않고 알림만 보낸다.
  *
  *  ① 전략 시그널(signalEnabled)   : 경량 추세 돌파 엔진(LightSignal) · 범위 top3/majors/all
  *  ② 지정가·지표(customAlertsEnabled): 가격 이상/이하 · 1H RSI 과매수/과매도 · 펀딩비 과열
  *  ③ 경제지표(macroEnabled)        : 웹이 넘긴 일정의 발표 30분 전 예상치·롱숏 가이드
- *  ④ 코인 뉴스(newsEnabled)        : 블록미디어·Cointelegraph RSS(rss2json) 3분 주기 · 호재/악재만
  *
- *  · 알림은 채널 4종(cota_signal/cota_price_alert/cota_macro/cota_news)으로 나뉘고,
- *    같은 조건·같은 봉·같은 기사는 AlertStore 의 발송 이력으로 두 번 울리지 않는다.
+ *  · 알림은 채널 3종(cota_signal/cota_price_alert/cota_macro)으로 나뉘고,
+ *    같은 조건·같은 봉은 AlertStore 의 발송 이력으로 두 번 울리지 않는다.
  *  · 재부팅·앱 종료 뒤에도 START_STICKY + AlertBootReceiver 로 다시 살아난다.
  */
 public class AlertMonitorService extends Service {
@@ -60,7 +59,6 @@ public class AlertMonitorService extends Service {
     private static final int SERVICE_NOTIF_ID = 4418;
     private static final int MIN_INTERVAL_SEC = 60;
     private static final int MAX_INTERVAL_SEC = 120;
-    private static final long NEWS_INTERVAL_MS = 180_000L;
     private static final long SIGNAL_INTERVAL_MS = 90_000L;
     private static final int MAX_SIGNAL_ALERTS_PER_TICK = 3;
 
@@ -71,28 +69,11 @@ public class AlertMonitorService extends Service {
             "ARBUSDT", "OPUSDT"
     };
 
-    /** 뉴스 태깅 사전 — 웹(cryptoNews.ts)의 부분집합. 알림은 '호재/악재'가 분명한 기사만 보낸다. */
-    private static final String[] GOOD_WORDS = {
-            "ETF", "승인", "상장", "유입", "순매수", "랠리", "급등", "신고가", "반등", "호재", "파트너십", "투자 유치",
-            "바이백", "소각", "스테이킹", "출시", "approv", "inflow", "rally", "surge", "record high", "all-time high",
-            "listing", "partnership", "adoption", "bullish", "buyback", "launch"
-    };
-    private static final String[] BAD_WORDS = {
-            "해킹", "탈취", "청산", "급락", "폭락", "순매도", "소송", "제소", "기소", "벌금", "과징금", "규제", "제재",
-            "금지", "파산", "유출", "디페깅", "사기", "스캔들", "경고", "압류", "몰수", "단속", "조사", "위반",
-            "hack", "exploit", "breach", "liquidat", "selloff", "sell-off", "plunge", "crash", "lawsuit", "probe",
-            "investigat", "fine", "penalt", "bankrupt", "outflow", "delist", "bearish", "downgrade", "fraud", "scandal"
-    };
-
     private HandlerThread workerThread;
     private Handler worker;
     private PowerManager.WakeLock wakeLock;
     private volatile boolean running;
     private long lastSignalAt;
-    private long lastNewsAt;
-    /** 뉴스 피드가 응답하지 않을 때(429·한도 초과) 다음 시도까지 미루는 시각 — 반복 요청으로 한도를 더 태우지 않는다 */
-    private long newsBackoffUntil;
-    private int newsFailStreak;
     /** 티커 캐시 — 한 주기에 한 번만 받는다 */
     private final Map<String, Double> priceCache = new HashMap<>();
     private final Map<String, Double> volumeCache = new HashMap<>();
@@ -190,14 +171,6 @@ public class AlertMonitorService extends Service {
         if (settings.optBoolean("macro", true)) checked += checkMacro(settings);
         if (settings.optBoolean("custom", true)) checked += checkCustomAlerts(settings);
         if (settings.optBoolean("signal", true)) checked += checkSignals(settings);
-        long now = System.currentTimeMillis();
-        if (settings.optBoolean("news", false)
-                && now >= newsBackoffUntil
-                && now - Math.max(lastNewsAt, AlertStore.lastNewsAt(this)) >= NEWS_INTERVAL_MS) {
-            checked += checkNews();
-            lastNewsAt = System.currentTimeMillis();
-            AlertStore.setLastNewsAt(this, lastNewsAt);
-        }
         return checked;
     }
 
@@ -357,66 +330,6 @@ public class AlertMonitorService extends Service {
         return checked;
     }
 
-    /** ④ 코인 뉴스 — 호재·악재가 분명한 새 기사만. 첫 확인은 기준선(폭탄 알림 방지). */
-    private int checkNews() {
-        String[] feeds = {
-                "https://www.blockmedia.co.kr/feed",
-                "https://cointelegraph.com/rss"
-        };
-        int checked = 0;
-        boolean firstRun = !AlertStore.isFired(this, "news:baseline");
-        int sent = 0;
-        boolean anyOk = false;
-        for (String feed : feeds) {
-            try {
-                String url = "https://api.rss2json.com/v1/api.json?rss_url=" + URLEncoder.encode(feed, "UTF-8") + "&count=15";
-                JSONObject body = getObject(url);
-                if (body == null || !"ok".equals(body.optString("status", "ok"))) continue;
-                anyOk = true;
-                JSONArray items = body.optJSONArray("items");
-                if (items == null) continue;
-                String source = feed.contains("blockmedia") ? "블록미디어" : "Cointelegraph";
-                for (int i = 0; i < items.length(); i++) {
-                    JSONObject item = items.optJSONObject(i);
-                    if (item == null) continue;
-                    String title = strip(item.optString("title", ""));
-                    String link = item.optString("link", "");
-                    if (title.isEmpty() || link.isEmpty()) continue;
-                    checked++;
-                    String id = item.optString("guid", link);
-                    if (AlertStore.isNewsSeen(this, id)) continue;
-                    AlertStore.markNewsSeen(this, id);
-                    if (firstRun) continue; // 기준선만 기록
-                    String text = title + " " + strip(item.optString("description", ""));
-                    int good = countWords(text, GOOD_WORDS);
-                    int bad = countWords(text, BAD_WORDS);
-                    if (good == bad) continue;
-                    if (sent >= 2) continue;
-                    String tone = good > bad ? "🟢 호재" : "🔴 악재";
-                    String bodyText = title.length() > 150 ? title.substring(0, 149) + "…" : title;
-                    AlertNotifications.post(this, AlertNotifications.CH_NEWS, "📰 " + tone + " · " + source, bodyText, AlertNotifications.idFor("news:" + id));
-                    sent++;
-                    sentThisTick++;
-                }
-            } catch (Exception ignored) {
-                /* 한 피드가 실패해도 나머지는 계속 */
-            }
-        }
-        // 두 번 연속 아무 피드도 못 받았으면 5분 쉰다(rss2json 무료 한도·429 보호)
-        if (!anyOk) {
-            newsFailStreak++;
-            if (newsFailStreak >= 2) {
-                newsBackoffUntil = System.currentTimeMillis() + 5 * 60_000L;
-                newsFailStreak = 0;
-            }
-        } else {
-            newsFailStreak = 0;
-            newsBackoffUntil = 0;
-        }
-        AlertStore.markFired(this, "news:baseline");
-        return checked;
-    }
-
     /* ------------------------------------------------------------------ *
      * 거래소 공개 API
      * ------------------------------------------------------------------ */
@@ -547,11 +460,6 @@ public class AlertMonitorService extends Service {
         return data instanceof JSONArray ? (JSONArray) data : new JSONArray();
     }
 
-    private JSONObject getObject(String url) throws Exception {
-        Object data = getJson(url);
-        return data instanceof JSONObject ? (JSONObject) data : new JSONObject();
-    }
-
     private Object getJson(String url) throws Exception {
         HttpURLConnection conn = null;
         try {
@@ -625,10 +533,9 @@ public class AlertMonitorService extends Service {
         int alerts = AlertStore.alerts(this).length();
         int macro = AlertStore.macroEvents(this).length();
         String text = String.format(Locale.US,
-                "60~120초마다 확인 · 조건 %d · 지표 %d · 시그널 %s · 뉴스 %s",
+                "60~120초마다 확인 · 조건 %d · 지표 %d · 시그널 %s",
                 alerts, macro,
-                settings.optBoolean("signal", true) ? "ON" : "OFF",
-                settings.optBoolean("news", false) ? "ON" : "OFF");
+                settings.optBoolean("signal", true) ? "ON" : "OFF");
         if (checked > 0) text = text + " · 이번 주기 " + checked + "건";
         try {
             NotificationManagerCompat.from(this).notify(SERVICE_NOTIF_ID, buildServiceNotification(text));
@@ -683,45 +590,6 @@ public class AlertMonitorService extends Service {
     private static String num(double value, int digits) {
         if (Double.isNaN(value)) return "—";
         return String.format(Locale.US, "%." + digits + "f", value);
-    }
-
-    private static int countWords(String text, String[] words) {
-        String hay = text.toLowerCase(Locale.ROOT);
-        int count = 0;
-        for (String w : words) {
-            if (w.isEmpty()) continue;
-            String needle = w.toLowerCase(Locale.ROOT);
-            if (needle.matches("^[a-z].*")) {
-                int from = 0;
-                while (true) {
-                    int idx = hay.indexOf(needle, from);
-                    if (idx < 0) break;
-                    char before = idx == 0 ? ' ' : hay.charAt(idx - 1);
-                    if (!Character.isLetterOrDigit(before)) {
-                        count++;
-                        break;
-                    }
-                    from = idx + 1;
-                }
-            } else if (hay.contains(needle)) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private static String strip(String html) {
-        if (html == null) return "";
-        return html
-                .replaceAll("<script[\\s\\S]*?</script>", " ")
-                .replaceAll("<style[\\s\\S]*?</style>", " ")
-                .replaceAll("<[^>]+>", " ")
-                .replace("&nbsp;", " ")
-                .replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replaceAll("\\s+", " ")
-                .trim();
     }
 
     private static String message(Exception e) {

@@ -35,7 +35,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 🔔 백그라운드 알림 감시 서비스 (v1.5.8) — 자동매매와 별개로 시그널·지정가·지표·뉴스를 확인 -->
+        <!-- 🔔 백그라운드 알림 감시 서비스 (v1.5.8) — 자동매매와 별개로 시그널·지정가·지표를 확인 -->
         <service
             android:name=".AlertMonitorService"
             android:exported="false"

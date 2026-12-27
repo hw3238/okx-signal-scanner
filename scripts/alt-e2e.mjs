@@ -110,7 +110,7 @@ try {
   check('메뉴에 🪙 알트코인 시그널 CTA', /알트코인 시그널/.test(ctaText), ctaText.slice(0, 70));
   check('CTA 설명 = 밈·저시총 알트 전용 · 주요 20종 제외 · 24h $1M+', /밈·저시총 알트 전용/.test(ctaText) && /주요 20종 제외/.test(ctaText) && /\$1M\+/.test(ctaText), ctaText.slice(0, 90));
   const hero = await text('.menu-hero-count b');
-  check('메뉴 도구 수 = 17 (자동매매·알트 포함)', hero === '17', hero);
+  check('메뉴 도구 수 = 18 (자동매매·알트 포함)', hero === '18', hero);
   await resetScrollX();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}/241-alt-v168-menu.png`, fullPage: false });

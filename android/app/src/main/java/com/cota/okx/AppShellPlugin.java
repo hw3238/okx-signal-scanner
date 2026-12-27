@@ -213,7 +213,7 @@ public class AppShellPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    /** 테스트 알림 — 채널 4종 중 사용자가 고른 것으로 폰 상단에 띄운다. */
+    /** 테스트 알림 — 채널 3종 중 사용자가 고른 것으로 폰 상단에 띄운다. */
     @PluginMethod
     public void alertTest(PluginCall call) {
         String kind = call.getString("kind", "custom");
@@ -228,10 +228,6 @@ public class AppShellPlugin extends Plugin {
             channel = AlertNotifications.CH_MACRO;
             title = "📊 [테스트] 12/04(금) 22:30 NFP 발표";
             body = "예상 ▲ +90K · 상회→숏 유리 / 하회→롱 유리 · COTA";
-        } else if ("news".equals(kind)) {
-            channel = AlertNotifications.CH_NEWS;
-            title = "📰 [테스트] 🟢 호재 · ETF 순유입";
-            body = "비트코인 현물 ETF에 3일 만에 순유입 · COTA";
         }
         try {
             AlertNotifications.post(getContext(), channel, title, body, (int) (System.currentTimeMillis() % 100000) + 3);

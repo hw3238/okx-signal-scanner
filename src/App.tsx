@@ -333,12 +333,6 @@ export default function App() {
     setTab('menu');
   }, []);
 
-  /** 📰 시황 탭의 바로가기 → 메뉴의 실시간 코인 뉴스 화면 */
-  const openNews = useCallback(() => {
-    setMenuView('news');
-    setTab('menu');
-  }, []);
-
   /** 🎯 설정의 알림 카드 → 메뉴의 맞춤 알림·경제지표 센터 */
   const openAlerts = useCallback(() => {
     setMenuView('alerts');
@@ -553,7 +547,7 @@ export default function App() {
           />
         )}
         {tab === 'market' && (
-          <MarketTab state={state} exchange={exchange} onRescan={() => void scan(true)} onOpenNews={openNews} />
+          <MarketTab state={state} exchange={exchange} onRescan={() => void scan(true)} />
         )}
         {tab === 'menu' && (
           <MenuTab

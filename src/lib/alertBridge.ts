@@ -25,14 +25,12 @@ import {
 import { buildMacroMessage, dueMacroAlerts, MACRO_EVENTS } from '../engine/macroCalendar';
 import { fetchFundingBoard } from '../api/okx';
 import { fetchMarketCandles } from '../api/market';
-import { fetchNewsFeed, mergeNews, NEWS_SOURCES, type NewsItem } from '../api/cryptoNews';
 import { isNativeApp, showNativeNotification } from './native';
 import type { Exchange } from './exchange';
 
 const ALERTS_KEY = 'cota.alerts.v1';
 const SETTINGS_KEY = 'cota.alertSettings.v1';
 const MACRO_FIRED_KEY = 'cota.alerts.macroFired.v1';
-const NEWS_SEEN_KEY = 'cota.alerts.newsSeen.v1';
 const MUTED_KEY = 'cota.alerts.macroMuted.v1';
 const ALERTS_LIMIT = 60;
 
@@ -86,15 +84,6 @@ function loadFired(): string[] {
 
 function saveFired(ids: Iterable<string>): void {
   writeJson(MACRO_FIRED_KEY, [...ids].slice(-80));
-}
-
-function loadNewsSeen(): string[] {
-  const rows = readJson<string[]>(NEWS_SEEN_KEY, []);
-  return Array.isArray(rows) ? rows.filter((v) => typeof v === 'string').slice(-200) : [];
-}
-
-function saveNewsSeen(ids: Iterable<string>): void {
-  writeJson(NEWS_SEEN_KEY, [...ids].slice(-200));
 }
 
 /** 지표별 알림 끔 목록 — 카드의 🔔/🔕 */
@@ -214,8 +203,8 @@ export async function nativeAlertStatus(): Promise<{
   }
 }
 
-/** 테스트 폰 알림 — 네이티브면 4개 채널 모두 확인 가능한 문구로 */
-export async function sendTestPhoneAlert(kind: 'signal' | 'custom' | 'macro' | 'news' = 'custom'): Promise<boolean> {
+/** 테스트 폰 알림 — 네이티브면 채널 3종 모두 확인 가능한 문구로 */
+export async function sendTestPhoneAlert(kind: 'signal' | 'custom' | 'macro' = 'custom'): Promise<boolean> {
   const messages = {
     signal: {
       title: '[테스트] BTC 1H 롱 시그널',
@@ -223,7 +212,6 @@ export async function sendTestPhoneAlert(kind: 'signal' | 'custom' | 'macro' | '
     },
     custom: { title: '🎯 [테스트] BTC $95,000 도달', body: '지정가 알림이 폰 상단에 뜨면 정상입니다 · COTA' },
     macro: { title: '📊 [테스트] 12/04(금) 22:30 NFP 발표', body: '예상 ▲ +90K · 상회→숏 유리 / 하회→롱 유리 · COTA' },
-    news: { title: '📰 [테스트] ETF 순유입 전환', body: '호재 · 비트코인 현물 ETF에 3일 만에 순유입 · COTA' },
   } as const;
   const msg = messages[kind];
   try {
@@ -264,8 +252,6 @@ export function useAlertCenter({ exchange, tickers, enabled }: AlertCenterInput)
 
   const candleCache = useRef<Map<string, { at: number; rsi: number }>>(new Map());
   const firedMacro = useRef<Set<string>>(new Set(loadFired()));
-  const newsSeen = useRef<Set<string>>(new Set(loadNewsSeen()));
-  const newsBaseline = useRef(false);
   const firing = useRef(false);
 
   /* ---- 저장 + 네이티브 동기화 ---- */
@@ -456,42 +442,7 @@ export function useAlertCenter({ exchange, tickers, enabled }: AlertCenterInput)
     setLastFired(buildMacroMessage(due[0]).title);
   }, [enabled]);
 
-  /** 한 주기 판정 — 코인 뉴스 속보(호재·악재만) */
-  const runNewsCheck = useCallback(async () => {
-    if (!enabled) return;
-    const s = settingsRef.current;
-    if (!s.master || !s.news) return;
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-    const sources = NEWS_SOURCES.filter((src) => src.id === 'blockmedia' || src.id === 'cointelegraph');
-    const results = await Promise.all(sources.map((src) => fetchNewsFeed(src, 15)));
-    const items: NewsItem[] = mergeNews(...results.filter((r) => r.ok).map((r) => r.items));
-    const toneItems = items.filter((i) => i.tone !== 'neutral');
-    if (!newsBaseline.current) {
-      // 첫 확인은 기준선 — 지금 있는 기사를 모두 '본 것'으로 기록(앱 켤 때 폭탄 알림 방지)
-      newsBaseline.current = true;
-      for (const i of toneItems) newsSeen.current.add(i.id);
-      saveNewsSeen(newsSeen.current);
-      return;
-    }
-    const fresh = toneItems.filter((i) => !newsSeen.current.has(i.id)).slice(-3);
-    for (const item of fresh) {
-      newsSeen.current.add(item.id);
-      const tone = item.tone === 'good' ? '🟢 호재' : '🔴 악재';
-      const title = `📰 ${tone} · ${item.source}`;
-      const body = `${item.title}${item.coins.length ? ` (${item.coins.slice(0, 3).join('·')})` : ''}`;
-      try {
-        await showNativeNotification(title, body.slice(0, 180), hash(`news|${item.id}`));
-      } catch {
-        /* 알림 실패 */
-      }
-    }
-    if (fresh.length) {
-      saveNewsSeen(newsSeen.current);
-      setLastFired(fresh[fresh.length - 1].title);
-    }
-  }, [enabled]);
-
-  // 주기 실행 — 앱이 보이는 동안만(가격·지표), 뉴스는 4분 간격
+  // 주기 실행 — 앱이 보이는 동안만(가격·지표)
   useEffect(() => {
     if (!enabled) return;
     const tick = () => {
@@ -503,14 +454,6 @@ export function useAlertCenter({ exchange, tickers, enabled }: AlertCenterInput)
     const timer = window.setInterval(tick, 60_000);
     return () => window.clearInterval(timer);
   }, [enabled, runCustomCheck, runMacroCheck]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    if (!settings.master || !settings.news) return;
-    void runNewsCheck();
-    const timer = window.setInterval(() => void runNewsCheck(), 4 * 60_000);
-    return () => window.clearInterval(timer);
-  }, [enabled, settings.master, settings.news, runNewsCheck]);
 
   const active = useMemo(() => activeAlerts(alerts), [alerts]);
   return {
@@ -529,7 +472,6 @@ export function useAlertCenter({ exchange, tickers, enabled }: AlertCenterInput)
       signal: settings.master && settings.signal,
       custom: settings.master && settings.custom,
       macro: settings.master && settings.macro,
-      news: settings.master && settings.news,
     },
   };
 }
@@ -541,5 +483,5 @@ export function hash(text: string): number {
   return (Math.abs(h) % 100000) + 1;
 }
 
-export const ALERT_STORAGE_KEYS = { ALERTS_KEY, SETTINGS_KEY, MACRO_FIRED_KEY, NEWS_SEEN_KEY, MUTED_KEY };
+export const ALERT_STORAGE_KEYS = { ALERTS_KEY, SETTINGS_KEY, MACRO_FIRED_KEY, MUTED_KEY };
 export { DEFAULT_ALERT_SETTINGS };

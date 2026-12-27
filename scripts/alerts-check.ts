@@ -61,9 +61,9 @@ function check(name: string, ok: boolean, detail = '') {
  * ------------------------------------------------------------------ */
 const d = normalizeAlertSettings(null);
 check(
-  '기본 설정 — 마스터·시그널·지정가·지표 ON · 뉴스 OFF',
-  d.master && d.signal && d.custom && d.macro && !d.news,
-  JSON.stringify({ m: d.master, s: d.signal, c: d.custom, g: d.macro, n: d.news }),
+  '기본 설정 — 마스터·시그널·지정가·지표 ON',
+  d.master && d.signal && d.custom && d.macro,
+  JSON.stringify({ m: d.master, s: d.signal, c: d.custom, g: d.macro }),
 );
 check('기본 주기 90초 · 지표 30분 전', d.refreshSec === 90 && d.macroLeadMin === 30, `${d.refreshSec}s/${d.macroLeadMin}min`);
 check('기본 대상 주요 코인', d.target === 'majors', d.target);
@@ -93,13 +93,11 @@ check(
 );
 check(
   '마스터 ON + 전부 OFF → 시작 안 함',
-  !anyAlertOn(
-    normalizeAlertSettings({ master: true, signal: false, custom: false, macro: false, news: false }),
-  ),
+  !anyAlertOn(normalizeAlertSettings({ master: true, signal: false, custom: false, macro: false })),
   '',
 );
-const ch = activeChannels(normalizeAlertSettings({ master: false, signal: true, news: true }));
-check('마스터 OFF 면 채널 4종 모두 꺼짐', !ch.signal && !ch.custom && !ch.macro && !ch.news, JSON.stringify(ch));
+const ch = activeChannels(normalizeAlertSettings({ master: false, signal: true, custom: true, macro: true }));
+check('마스터 OFF 면 채널 3종 모두 꺼짐', !ch.signal && !ch.custom && !ch.macro, JSON.stringify(ch));
 
 /* ------------------------------------------------------------------ *
  * 2) 입력 검증

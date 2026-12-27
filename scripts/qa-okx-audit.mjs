@@ -510,7 +510,6 @@ const main = async () => {
       ['survival', '.tab', 1500],
       ['engine', '.tab', 2500],
       ['alerts', '[data-alerts-tab]', 4000],
-      ['news', '[data-news-tab]', 6000],
     ]) {
       await openMenu(key, sel, settle);
       await record(key, `A0-${key}`, false);
@@ -589,25 +588,6 @@ const main = async () => {
           countdown: document.querySelector('[data-macro-countdown]')?.textContent?.trim(),
         }));
         log('ALERTS', JSON.stringify(info));
-      }
-      if (key === 'news') {
-        for (const f of ['all', 'good', 'bad']) {
-          const b = page.locator(`[data-news-filter="${f}"]`);
-          if (await b.count()) {
-            await b.click().catch(() => {});
-            await wait(700);
-          }
-        }
-        await page.locator('[data-news-refresh]').click().catch(() => {});
-        await wait(6000);
-        await record('news:refresh', 'B1-news');
-        const info = await page.evaluate(() => ({
-          count: document.querySelector('[data-news-count]')?.textContent?.trim(),
-          feeds: document.querySelector('[data-news-feeds]')?.textContent?.trim(),
-          status: document.querySelector('[data-news-status]')?.textContent?.trim(),
-          first: document.querySelector('[data-news-item]')?.innerText?.slice(0, 240),
-        }));
-        log('NEWS', JSON.stringify(info));
       }
       if (key === 'survival') {
         const info = await page.evaluate(() => document.body.innerText.slice(0, 400));

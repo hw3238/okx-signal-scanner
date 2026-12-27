@@ -1,8 +1,8 @@
 {
   "versionCode": 6,
-  "versionName": "1.4.0",
+  "versionName": "1.4.1",
   "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
   "web": "https://hw3238.github.io/okx-signal-scanner/",
-  "notes": "기록 CSV 내보내기·상관 노출 경고 배지 — 기록 탭에서 지금 목록을 UTF-8 BOM CSV(cota-okx-history-YYYY-MM-DD.csv)로 내려받아 엑셀에서 한글 그대로 열 수 있습니다(쉼표·따옴표·개행 이스케이프, =·+·-·@ 시작 문자열 수식 인젝션 가드). 진행 중 시그널과 기록 중 같은 방향(롱끼리/숏끼리) 종목 쌍의 최근 수익률 상관(기존 피어슨 상관 재사용)이 |r| ≥ 0.70이면 황색 '주의', ≥ 0.85면 빨강 '강한 상관' 배지(🔗 상관 노출 · 같은 방향 r=0.82 (BTC·ETH))를 시그널 카드와 기록 탭에 표시합니다. 표시 전용 — 주문 실행·차단 조건·자동매매 로직 변경 없음(APK 재빌드 없음 · versionCode 6 유지).",
-  "version": "1.4.0"
+  "notes": "실시간 코인 뉴스 제거 — 메뉴의 📰 실시간 코인 뉴스 화면, 시황 탭 바로가기, 설정·알림 센터의 코인 뉴스 속보 알림 채널을 앱에서 완전히 제거했습니다. 경제지표·지정가·RSI·펀딩·시그널 알림과 자동매매·주문 실행 경로는 변경 없습니다(APK 재빌드 없음 · versionCode 6 유지).",
+  "version": "1.4.1"
 }

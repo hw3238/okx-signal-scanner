@@ -93,7 +93,7 @@ try {
   const cta = await text('.menu-alt-cta');
   check('메뉴에 🪙 알트코인 시그널 CTA', /알트코인 시그널/.test(cta) && /밈·저시총 알트 전용/.test(cta), cta.slice(0, 70));
   const hero = await text('.menu-hero-count b');
-  check('메뉴 도구 수 17 · 자동매매 CTA 유지', hero === '17' && (await page.locator('.menu-auto').count()) === 1, `${hero} · auto ${await page.locator('.menu-auto').count()}`);
+  check('메뉴 도구 수 18 · 자동매매 CTA 유지', hero === '18' && (await page.locator('.menu-auto').count()) === 1, `${hero} · auto ${await page.locator('.menu-auto').count()}`);
   await resetScrollX();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}/241-live-v168-menu-alt.png`, fullPage: false });

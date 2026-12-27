@@ -2,10 +2,10 @@
  * 🎯 맞춤 알림 · 📊 경제지표 센터 + 새 메뉴 파인더 E2E (v1.5.8)
  *   실행: npm run build && npm run alerts-e2e
  *
- *  1) 메뉴: 16도구 · 4그룹(알림·시황 / 실전 레이더 / 리스크·계산기 / 분석·엔진)
+ *  1) 메뉴: 도구 18(행 16 + 자동매매·알트) · 4그룹(알림·시황 / 실전 레이더 / 리스크·계산기 / 분석·엔진)
  *     · 카테고리 칩(전체·알림·시황·실전 레이더·계산·리스크·분석) 필터
  *     · 검색(알림/김프/없는말) · 초기화 · 결과 0 안내
- *  2) 알림 센터: 마스터·4채널 토글 저장, 테스트 알림 안내
+ *  2) 알림 센터: 마스터·3채널 토글 저장, 테스트 알림 안내
  *  3) 지정가·RSI 알림: 추가·중복·오류(현재가 반대편)·삭제·발동 완료 → 다시 감시
  *  4) 경제지표: 카드·예상/이전·카운트다운·필터·펼치기(근거·상회/부합/하회 롱숏)·지표별 🔕
  *  5) 설정 탭: 채널 칩 상태·토글 저장·`알림 · 지표 열기` 이동
@@ -126,8 +126,8 @@ const run = async () => {
     chips: [...document.querySelectorAll('[data-menu-chip]')].map((c) => c.textContent?.replace(/\d+$/, '').trim()),
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
   }));
-  check('메뉴 17도구 · 문구', hub.hero === '17' && /17가지 도구/.test(hub.note ?? ''), `${hub.hero} · ${hub.note}`);
-  check('메뉴 행 15 + 자동매매 1', hub.rows.length === 15 && hub.auto === 1, `${hub.rows.length}+${hub.auto}`);
+  check('메뉴 18도구 · 문구', hub.hero === '18' && /18가지 도구/.test(hub.note ?? ''), `${hub.hero} · ${hub.note}`);
+  check('메뉴 행 16 + 자동매매 1', hub.rows.length === 16 && hub.auto === 1, `${hub.rows.length}+${hub.auto}`);
   check(
     '그룹 4개 · 순서',
     hub.groups.join('|') === '알림 · 시황|실전 레이더|리스크 · 계산기|분석 · 엔진',
@@ -141,7 +141,7 @@ const run = async () => {
   check('390px 오버플로 0', !hub.overflow, '');
   await shot('177-menu-finder');
 
-  // 알림·시황 칩 → 2개(+자동매매)
+  // 알림·시황 칩 → 1개(+자동매매)
   await page.locator('[data-menu-chip="alert"]').click();
   await page.waitForTimeout(200);
   const alertOnly = await page.evaluate(() => ({
@@ -149,9 +149,9 @@ const run = async () => {
     groups: [...document.querySelectorAll('.menu-group-title')].map((g) => g.textContent?.trim()),
     summary: document.querySelector('[data-menu-summary]')?.textContent?.replace(/\s+/g, ' ').trim(),
   }));
-  check('칩 필터 — 알림·시황 2개만', alertOnly.rows.length === 2 && alertOnly.rows.includes('alerts'), alertOnly.rows.join(','));
+  check('칩 필터 — 알림·시황 1개만', alertOnly.rows.length === 1 && alertOnly.rows.includes('alerts'), alertOnly.rows.join(','));
   check('칩 필터 — 그룹도 1개', alertOnly.groups.length === 1, alertOnly.groups.join(','));
-  check('칩 필터 — 결과 요약', /검색 결과 2개/.test(alertOnly.summary ?? ''), alertOnly.summary);
+  check('칩 필터 — 결과 요약', /검색 결과 1개/.test(alertOnly.summary ?? ''), alertOnly.summary);
   await shot('178-menu-chip-filter');
 
   // 검색 — 스파이크
@@ -175,7 +175,7 @@ const run = async () => {
   await page.locator('[data-menu-empty] .ghost-btn').click();
   await page.waitForTimeout(200);
   const restored = await page.evaluate(() => document.querySelectorAll('.menu-row').length);
-  check('초기화 → 전체 15개 복귀', restored === 15, `${restored}개`);
+  check('초기화 → 전체 16개 복귀', restored === 16, `${restored}개`);
 
   /* ---------------- 2) 알림 센터 열기 ---------------- */
   await page.locator('[data-menu="alerts"]').click();
@@ -191,25 +191,17 @@ const run = async () => {
     service: document.querySelector('.alerts-service')?.textContent?.trim(),
   }));
   check('알림 센터 — 마스터 ON', center.master === 'true', center.master ?? '');
-  check('알림 센터 — 채널 4종', center.channels.length === 4, center.channels.map((c) => c.label).join(','));
+  check('알림 센터 — 채널 3종', center.channels.length === 3, center.channels.map((c) => c.label).join(','));
   check(
-    '알림 센터 — 기본 시그널/지정가/지표 ON · 뉴스 OFF',
+    '알림 센터 — 기본 시그널/지정가/지표 ON',
     center.channels.find((c) => c.key === 'signal')?.on === 'true' &&
       center.channels.find((c) => c.key === 'custom')?.on === 'true' &&
-      center.channels.find((c) => c.key === 'macro')?.on === 'true' &&
-      center.channels.find((c) => c.key === 'news')?.on === 'false',
+      center.channels.find((c) => c.key === 'macro')?.on === 'true',
     center.channels.map((c) => `${c.key}:${c.on}`).join(' '),
   );
   check('웹에서는 APK 안내', /APK/.test(center.service ?? ''), center.service);
   await shot('180-alerts-center');
 
-  // 뉴스 채널 켜기 → localStorage
-  await page.locator('[data-alert-channel="news"] .switch').click();
-  await page.waitForTimeout(250);
-  const newsOn = await page.evaluate(() => JSON.parse(localStorage.getItem('cota.alertSettings.v1') ?? '{}').news);
-  check('뉴스 채널 ON 저장', newsOn === true, String(newsOn));
-  await page.locator('[data-alert-channel="news"] .switch').click();
-  await page.waitForTimeout(200);
 
   // 테스트 알림 — 웹 안내 문구
   await page.locator('[data-alert-channel="custom"] .alerts-test-btn').click();
@@ -361,7 +353,7 @@ const run = async () => {
       on: c.getAttribute('aria-pressed'),
     })),
   }));
-  check('설정 — 채널 칩 5개', settingsChips.chips.length === 5, settingsChips.chips.map((c) => c.key).join(','));
+  check('설정 — 채널 칩 4개', settingsChips.chips.length === 4, settingsChips.chips.map((c) => c.key).join(','));
   check(
     '설정 — 마스터/시그널/지정가/지표 ON',
     ['master', 'signal', 'custom', 'macro'].every((k) => settingsChips.chips.find((c) => c.key === k)?.on === 'true'),
@@ -416,7 +408,7 @@ const run = async () => {
     chips: document.querySelectorAll('[data-menu-chip]').length,
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
   }));
-  check('데스크톱 — 15도구 · 칩 5 · 오버플로 0', deskHub.rows === 15 && deskHub.chips === 5 && !deskHub.overflow, JSON.stringify(deskHub));
+  check('데스크톱 — 16행 도구 · 칩 5 · 오버플로 0', deskHub.rows === 16 && deskHub.chips === 5 && !deskHub.overflow, JSON.stringify(deskHub));
   await deskPage.locator('[data-menu="alerts"]').click();
   await deskPage.waitForSelector('[data-alerts-tab]', { timeout: 15000 });
   await deskPage.waitForTimeout(600);
@@ -425,7 +417,7 @@ const run = async () => {
     cards: document.querySelectorAll('[data-macro-event]').length,
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
   }));
-  check('데스크톱 — 알림 센터 카드·오버플로 0', deskCenter.channels === 4 && deskCenter.cards >= 8 && !deskCenter.overflow, JSON.stringify(deskCenter));
+  check('데스크톱 — 알림 센터 카드·오버플로 0', deskCenter.channels === 3 && deskCenter.cards >= 8 && !deskCenter.overflow, JSON.stringify(deskCenter));
   await deskPage.screenshot({ path: `${OUT}/186-alerts-desktop.png`, fullPage: true });
   await desk.close();
 

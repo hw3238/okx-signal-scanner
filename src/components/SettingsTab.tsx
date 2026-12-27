@@ -120,7 +120,7 @@ interface Props {
   onSaveRisk: (riskPct: number | null) => void;
   /** 🔐 계정 카드 — 설정에서도 바로 가입·로그아웃 */
   auth: AccountAuthApi;
-  /** 🔔 맞춤 알림·경제지표 센터 상태 — 설정에서도 4종 토글을 직접 바꿀 수 있다 */
+  /** 🔔 맞춤 알림·경제지표 센터 상태 — 설정에서도 3종 토글을 직접 바꿀 수 있다 */
   alertCenter: ReturnType<typeof useAlertCenter>;
   /** 알림 센터 화면으로 이동 */
   onOpenAlerts: () => void;
@@ -542,7 +542,7 @@ export function SettingsTab({
           <div className="update-banner">
             <div className="update-banner-text">
               <b>앱을 꺼도 오는 알림은 APK v{ALERT_MIN_APK}부터</b>
-              <span>설치된 앱 v{apkVersion} — 업데이트하면 시그널·지정가·경제지표·뉴스가 앱을 닫아도 옵니다.</span>
+              <span>설치된 앱 v{apkVersion} — 업데이트하면 시그널·지정가·경제지표가 앱을 닫아도 옵니다.</span>
             </div>
             <button className="update-banner-btn" onClick={() => void openExternalUrl(APK_DOWNLOAD_URL)}>
               APK 받기
@@ -666,7 +666,7 @@ export function SettingsTab({
           <div>
             <div className="setting-name">백그라운드 알림 센터</div>
             <div className="setting-desc">
-              지정가·RSI 알림, 경제지표 30분 전 알림, 코인 뉴스 속보를 한 화면에서 켜고 끕니다.
+              지정가·RSI 알림, 경제지표 30분 전 알림을 한 화면에서 켜고 끕니다.
             </div>
           </div>
           <button className="ghost-btn" onClick={onOpenAlerts} data-settings-open-alerts>
@@ -681,7 +681,6 @@ export function SettingsTab({
               { key: 'signal', label: '시그널', emoji: '📈' },
               { key: 'custom', label: '지정가·지표', emoji: '🎯' },
               { key: 'macro', label: '경제지표', emoji: '📊' },
-              { key: 'news', label: '코인 뉴스', emoji: '📰' },
             ] as const
           ).map((ch) => {
             const on = !!alertCenter.settings[ch.key];

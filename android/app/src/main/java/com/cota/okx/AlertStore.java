@@ -14,7 +14,7 @@ import org.json.JSONObject;
  *  · 발송 이력(중복 방지 키)도 여기에 남겨 재부팅·서비스 재시작 뒤 같은 알림을 다시 보내지 않는다.
  *
  *  저장 구조
- *   settings : {"master":true,"signal":true,"custom":true,"macro":true,"news":false,
+ *   settings : {"master":true,"signal":true,"custom":true,"macro":true,
  *               "target":"majors","macroLeadMin":30,"refreshSec":90,"vibrate":true}
  *   alerts   : [{"id":"BTCUSDT|price_above|95000","symbol":"BTCUSDT","kind":"price_above","value":95000,"oneShot":true}]
  *   macro    : [{"id":"nfp-2026-11","at":1796400000000,"stars":3,"title":"📊 …","body":"…"}]
@@ -26,14 +26,12 @@ public final class AlertStore {
     private static final String K_ALERTS = "alerts";
     private static final String K_MACRO = "macro";
     private static final String K_FIRED = "fired";
-    private static final String K_NEWS_SEEN = "newsSeen";
     private static final String K_RUNNING = "running";
     private static final String K_LAST_CHECK = "lastCheckAt";
     private static final String K_CHECKED = "checked";
     private static final String K_SENT = "sent";
     private static final String K_ERROR = "error";
     private static final String K_LAST_MACRO_AT = "lastMacroAt";
-    private static final String K_LAST_NEWS_AT = "lastNewsAt";
 
     /** 발송 이력 보관 개수 — 오래된 키부터 버린다 */
     private static final int FIRED_MAX = 400;
@@ -64,7 +62,6 @@ public final class AlertStore {
             o.put("signal", true);
             o.put("custom", true);
             o.put("macro", true);
-            o.put("news", false);
             o.put("target", "majors");
             o.put("macroLeadMin", 30);
             o.put("refreshSec", 90);
@@ -126,23 +123,6 @@ public final class AlertStore {
         prefs(context).edit().putString(K_FIRED, trimmed.toString()).apply();
     }
 
-    public static boolean isNewsSeen(Context context, String id) {
-        JSONArray rows = array(context, K_NEWS_SEEN);
-        for (int i = 0; i < rows.length(); i++) {
-            if (id.equals(rows.optString(i))) return true;
-        }
-        return false;
-    }
-
-    public static void markNewsSeen(Context context, String id) {
-        JSONArray rows = array(context, K_NEWS_SEEN);
-        rows.put(id);
-        JSONArray trimmed = new JSONArray();
-        int from = Math.max(0, rows.length() - 200);
-        for (int i = from; i < rows.length(); i++) trimmed.put(rows.optString(i));
-        prefs(context).edit().putString(K_NEWS_SEEN, trimmed.toString()).apply();
-    }
-
     /* ---------------- 상태 ---------------- */
 
     public static boolean running(Context context) {
@@ -159,8 +139,7 @@ public final class AlertStore {
         if (!s.optBoolean("master", true)) return false;
         return s.optBoolean("signal", true)
                 || s.optBoolean("custom", true)
-                || s.optBoolean("macro", true)
-                || s.optBoolean("news", false);
+                || s.optBoolean("macro", true);
     }
 
     public static long lastMacroAt(Context context) {
@@ -169,14 +148,6 @@ public final class AlertStore {
 
     public static void setLastMacroAt(Context context, long at) {
         prefs(context).edit().putLong(K_LAST_MACRO_AT, at).apply();
-    }
-
-    public static long lastNewsAt(Context context) {
-        return prefs(context).getLong(K_LAST_NEWS_AT, 0);
-    }
-
-    public static void setLastNewsAt(Context context, long at) {
-        prefs(context).edit().putLong(K_LAST_NEWS_AT, at).apply();
     }
 
     public static void updateStatus(Context context, int checked, boolean sentOne, String error) {

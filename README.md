@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.4.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.4.1 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -21,7 +21,18 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
   (빠른형 4기법 −0.25R 전량 / 여유형 3기법 −0.45R 50% 분할, 15분+5분봉 AND)
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
-- 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+- 메뉴 18개 도구(행 16 + 자동매매·알트) — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1) · v1.4.1에서 실시간 코인 뉴스 제거
+
+### v1.4.1 — 🧹 실시간 코인 뉴스 제거
+
+**표시 계층만** 변경 — 주문 실행·차단 조건·자동매매(`browserAutoTrade.ts`·`okxSign.ts`·`okxPrivate.ts`·`okxPreflight`·`App.tsx`의 `confirmQuickOrder`)은 한 줄도 바꾸지 않았다. APK 재빌드 없음(`versionCode 6` 유지).
+
+- **삭제** — `src/components/NewsTab.tsx`(221줄) · `src/api/cryptoNews.ts`(441줄). 메뉴의 `📰 실시간 코인 뉴스` 항목(`MenuView 'news'` · `TITLES`), 시황 탭의 `📰 실시간 코인 뉴스 보기` 바로가기(`MarketTab` `onOpenNews` · `App.tsx` `openNews`), 뉴스 관련 CSS(`styles.css` · `styles-okx.css` `.news-card`)를 제거했다.
+- **뉴스 속보 알림 채널 제거** — `AlertSettings.news`(기본 OFF)와 `alertBridge` 의 `runNewsCheck` · 4분 폴링 · `newsSeen` 저장, 알림 센터·설정의 '코인 뉴스' 채널 칩과 테스트 알림을 제거했다. 백그라운드 알림 채널은 **3종(시그널 · 지정가/지표 · 경제지표)** 으로 줄었다. 경제지표 캘린더·알림과 맞춤 알림(가격·RSI·펀딩)은 그대로다. 안드로이드 소스(`AlertMonitorService` · `AlertStore` · `AlertNotifications` · `AppShellPlugin` · `AndroidManifest`)의 뉴스 감시 코드도 함께 정리했다(APK 미재빌드).
+- **메뉴 도구 수** — 그룹 도구 17 → 16, 허브 카운트 19 → 18. 테스트 스크립트의 뉴스 검증을 제거하고 메뉴 수 단언을 16행 · 18도구로 맞췄다.
+- **버전** — `package.json` · `public/version.json` · `src/lib/update.ts` `APP_VERSION` = 1.4.1, **versionCode 6 유지(APK 미재빌드)**.
+
+검증: 단위 `check:okx` 188/188 · `check:surge` 112/112 · `check:suspicious` 60/60 · `check:csv` 28/28 · `check:corr` 28/28 · `check:autotrade` 394/394 · `check:stops` ALL PASS · `check:alerts` 79건 · `check:settings` 18/18 · `check:okx-browser` 147/147 · `check:realtime` 48건 · `check:features` 34/34(E2E) · `npm run build` · `:app:compileDebugJavaWithJavac` 통과 · 390×844 헤드리스 UI 9/9(뉴스 항목 · 시황 바로가기 없음, 알림 채널 3종 · 설정 칩 4개, 콘솔 에러 0) · 스크린샷 `work/cota-okx-v1.4.1-menu-no-news.png`. 참고: `realtime-e2e` 는 메뉴 허브 확인 통과, 고래 테이프 가짜 WS 절은 비트겟 전제라 OKX 앱에서 기존부터 불일치(이번 변경 무관) · `alerts-e2e` 는 메뉴 · 알림 채널 확인까지 통과, 12월 경제지표 캘린더 날짜 의존 절에서 시간 초과(이번 변경 무관).
 
 ### v1.4.0 — 기록 CSV 내보내기 · 🔗 상관 노출 경고 배지
 

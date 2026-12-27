@@ -1,11 +1,10 @@
 /**
- * 🐋 고래 체결 테이프 · 📰 실시간 코인 뉴스 단위 검증 (실행: npm run check:realtime)
+ * 🐋 고래 체결 테이프 단위 검증 (실행: npm run check:realtime)
  *
  *  1) 고래 테이프: 분할 체결 묶기(2초 창) · 금액/방향/검색 필터 · 순매수 집계 · 금액 표기 · 시각(KST)
  *  2) 거래소 파서: 비트겟 fills(REST·WS 공통) / 바이낸스 aggTrade(메이커 방향 반전) → 달러 금액
  *  3) 종목 선정: 코인만 · 거래대금 상위 15 · 스캔 전에는 기본 목록
- *  4) 뉴스: rss2json 응답 파싱(UTC 시각) · HTML 제거 · 코인/호재/악재/거시 태깅 · 필터 · 중복·정렬
- *  5) **실제 API 스모크**: 비트겟 체결 REST · 바이낸스 체결 REST(선물→현물 폴백) · rss2json 2개 피드
+ *  4) **실제 API 스모크**: 비트겟 체결 REST · 바이낸스 체결 REST(선물→현물 폴백)
  */
 import type { Contract, Ticker } from '../src/engine/types';
 import {
@@ -32,17 +31,6 @@ import {
   parseBitgetFill,
   pickWhaleSymbols,
 } from '../src/api/whaleTape';
-import {
-  filterNews,
-  mergeNews,
-  newsAge,
-  NEWS_SOURCES,
-  parseFeedDate,
-  parseRss2Json,
-  plainText,
-  tagNews,
-  type NewsItem,
-} from '../src/api/cryptoNews';
 
 let pass = 0;
 const fails: string[] = [];
@@ -209,119 +197,7 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
- * 4) 뉴스 파싱·태깅
- * ------------------------------------------------------------------ */
-check('피드 시각 = UTC 해석', parseFeedDate('2026-11-27 08:04:39') === Date.UTC(2026, 10, 27, 8, 4, 39));
-check('RFC 시각도 해석', parseFeedDate('Fri, 27 Nov 2026 08:04:39 +0000') === Date.UTC(2026, 10, 27, 8, 4, 39));
-check('빈 시각은 0', parseFeedDate(undefined) === 0);
-
-const html = '<p>비트코인 <b>현물 ETF</b>가 승인됐다 &amp; 기관 자금 유입</p>';
-check(
-  'HTML 제거',
-  plainText(html) === '비트코인 현물 ETF가 승인됐다 & 기관 자금 유입',
-  plainText(html),
-);
-check('요약 길이 제한', plainText('<p>' + '가'.repeat(200) + '</p>', 20).length === 20);
-
-const good = tagNews('비트코인 현물 ETF 승인… 기관 자금 유입 급증');
-check('호재 태깅 + 코인', good.tone === 'good' && good.coins.includes('BTC'), `${good.tone} ${good.coins.join(',')}`);
-check('배지 근거 키워드', good.hits.includes('ETF') && good.hits.includes('승인'), good.hits.join(','));
-const bad = tagNews('이더리움 브리지 해킹… 4억달러 유출·청산');
-check('악재 태깅 + 코인', bad.tone === 'bad' && bad.coins.includes('ETH'), `${bad.tone} ${bad.coins.join(',')}`);
-const macro = tagNews('FOMC 앞두고 금리 동결 전망, CPI 발표 대기');
-check('거시 태깅', macro.macro === true, String(macro.macro));
-const neutral = tagNews('코인 시장 주간 리뷰');
-check('애매한 기사는 중립(배지 없음)', neutral.tone === 'neutral' && neutral.coins.length === 0, neutral.tone);
-const tickerOnly = tagNews('SOL·XRP 동반 강세, DOGE는 보합');
-check('티커만 있어도 코인 추출', ['SOL', 'XRP', 'DOGE'].every((c) => tickerOnly.coins.includes(c)), tickerOnly.coins.join(','));
-const enGood = tagNews('Bitcoin ETF inflows hit record as SOL rallies');
-check(
-  '영문 호재 태깅(어간 일치)',
-  enGood.tone === 'good' && enGood.coins.includes('BTC') && enGood.coins.includes('SOL'),
-  `${enGood.tone} ${enGood.coins.join(',')} · ${enGood.hits.join(',')}`,
-);
-const enBad = tagNews('Exchange faces probe over custody rules');
-check('영문 악재 태깅(probe)', enBad.tone === 'bad', `${enBad.tone} · ${enBad.hits.join(',')}`);
-const enMacro = tagNews('Fed holds rates as CPI cools');
-check('영문 거시 태깅', enMacro.macro === true, String(enMacro.macro));
-const noFalseCoin = tagNews('solution provider link analysis');
-check('영문 일반 단어는 코인으로 오인하지 않음', noFalseCoin.coins.length === 0, noFalseCoin.coins.join(','));
-
-const source = NEWS_SOURCES[0];
-const payload = {
-  status: 'ok',
-  items: [
-    {
-      title: '비트코인 6만1000달러 회복',
-      link: 'https://example.com/a',
-      guid: 'g-a',
-      pubDate: '2026-11-27 05:21:59',
-      description: '<p>AI株 반등에 위험자산 훈풍</p>',
-    },
-    { title: '링크 없음', link: '', pubDate: '2026-11-27 05:00:00' },
-    { title: '', link: 'https://example.com/b', pubDate: '2026-11-27 04:00:00' },
-  ],
-};
-const parsed = parseRss2Json(payload, source);
-check('rss2json 파싱 — 유효 기사만', parsed.length === 1 && parsed[0].id === 'g-a', `${parsed.length}건`);
-check(
-  'rss2json 파싱 — 출처·언어·시각',
-  parsed[0].source === source.name && parsed[0].lang === 'ko' && parsed[0].at === Date.UTC(2026, 10, 27, 5, 21, 59),
-  `${parsed[0].source}/${parsed[0].lang}`,
-);
-check('rss2json 파싱 — 요약 HTML 제거', parsed[0].summary === 'AI株 반등에 위험자산 훈풍', parsed[0].summary);
-let threw = false;
-try {
-  parseRss2Json({ status: 'error', message: 'bad feed' }, source);
-} catch {
-  threw = true;
-}
-check('rss2json 오류 응답은 예외', threw);
-
-const newsItem = (patch: Partial<NewsItem>): NewsItem => ({
-  id: patch.id ?? 'n1',
-  title: patch.title ?? 'title',
-  link: patch.link ?? 'https://example.com/1',
-  source: patch.source ?? '블록미디어',
-  sourceId: patch.sourceId ?? 'blockmedia',
-  lang: patch.lang ?? 'ko',
-  at: patch.at ?? 1_700_000_000_000,
-  summary: patch.summary ?? 'summary',
-  coins: patch.coins ?? ['BTC'],
-  tone: patch.tone ?? 'neutral',
-  macro: patch.macro ?? false,
-  hits: patch.hits ?? [],
-});
-const listA = [newsItem({ id: 'n1', at: 1_000 }), newsItem({ id: 'n2', at: 3_000, lang: 'en', tone: 'good' })];
-const listB = [newsItem({ id: 'n1', at: 2_000 }), newsItem({ id: 'n3', at: 4_000, lang: 'en', tone: 'bad' })];
-const mergedNews = mergeNews(listA, listB);
-check('뉴스 중복 제거', mergedNews.length === 3, `${mergedNews.length}건`);
-check('뉴스 최신순 정렬', mergedNews.map((n) => n.id).join() === 'n3,n2,n1', mergedNews.map((n) => n.id).join());
-check('같은 기사는 최신 시각 유지', mergedNews.find((n) => n.id === 'n1')?.at === 2_000);
-check('필터 전체', filterNews(mergedNews, 'all').length === 3);
-check('필터 한국', filterNews(mergedNews, 'kr').map((n) => n.id).join() === 'n1');
-check('필터 글로벌', filterNews(mergedNews, 'global').map((n) => n.id).join() === 'n3,n2');
-check('필터 호재·악재(중립 제외)', filterNews(mergedNews, 'signal').map((n) => n.id).join() === 'n3,n2');
-check('뉴스 검색', filterNews(mergedNews, 'all', 'tit').length === 3 && filterNews(mergedNews, 'all', 'BTC').length === 3);
-check('상대 시간 표기', newsAge(1_000_000, 1_000_000 + 30_000) === '방금' && newsAge(0, 10) === '');
-const nowAt = 1_800_000_000_000;
-check(
-  '상대 시간 — 분/시간/일',
-  newsAge(nowAt - 3 * 60_000, nowAt) === '3분 전' &&
-    newsAge(nowAt - 2 * 3_600_000, nowAt) === '2시간 전' &&
-    newsAge(nowAt - 3 * 86_400_000, nowAt) === '3일 전',
-  `${newsAge(nowAt - 3 * 60_000, nowAt)} / ${newsAge(nowAt - 2 * 3_600_000, nowAt)}`,
-);
-check(
-  '피드 구성 — 한국 2 + 글로벌 2',
-  NEWS_SOURCES.length === 4 &&
-    NEWS_SOURCES.filter((s) => s.lang === 'ko').length === 2 &&
-    NEWS_SOURCES.filter((s) => s.lang === 'en').length === 2,
-  NEWS_SOURCES.map((s) => `${s.name}(${s.lang})`).join(' · '),
-);
-
-/* ------------------------------------------------------------------ *
- * 5) 실제 API 스모크 (가짜 데이터 없음)
+ * 4) 실제 API 스모크 (가짜 데이터 없음)
  * ------------------------------------------------------------------ */
 async function live() {
   const fills = await fetchBitgetRecentFills('BTCUSDT', 50);
@@ -337,32 +213,6 @@ async function live() {
     binance.slice(0, 20).filter((f) => f.side === 'buy').length + '/20 매수',
   );
 
-  for (const src of [NEWS_SOURCES[0], NEWS_SOURCES[2]]) {
-    const rss = await fetch(
-      `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(src.rss)}&count=10`,
-      { headers: { accept: 'application/json' } },
-    ).catch(() => null);
-    const ok = rss?.ok ?? false;
-    const body = ok ? ((await rss!.json()) as Parameters<typeof parseRss2Json>[0]) : null;
-    let items: NewsItem[] = [];
-    try {
-      items = body ? parseRss2Json(body, src) : [];
-    } catch {
-      items = [];
-    }
-    check(
-      `라이브 뉴스 피드 ${src.name}`,
-      ok && items.length >= 5,
-      `${rss?.status ?? 'no-response'} · ${items.length}건 · ${items[0]?.title?.slice(0, 24) ?? '-'}`,
-    );
-    if (items[0]) {
-      check(
-        `라이브 뉴스 태깅 ${src.name}`,
-        Number.isFinite(items[0].at) && items[0].at > Date.now() - 10 * 86_400_000,
-        `${new Date(items[0].at).toISOString()} · ${items[0].tone} · ${items[0].coins.join(',') || '-'}`,
-      );
-    }
-  }
 }
 
 live()

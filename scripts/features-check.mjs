@@ -278,12 +278,13 @@ const run = async () => {
   }));
   const removed = ['propr', 'doppel', 'lag', 'kimchi', 'fee', 'sizing'];
   check(
-    '메뉴 허브: 17개 그룹 도구(19종 중 자동매매·알트 제외 · 6종 제거)',
-    hub.rows.length === 17 &&
-      ['alerts', 'surge', 'peakShort', 'spike', 'positions', 'heatmap', 'backtestLab', 'dna', 'magnet', 'sector', 'whale', 'news'].every((k) =>
+    '메뉴 허브: 16개 그룹 도구(자동매매·알트 제외 · 6종 + 코인 뉴스 제거)',
+    hub.rows.length === 16 &&
+      ['alerts', 'surge', 'peakShort', 'spike', 'positions', 'heatmap', 'backtestLab', 'dna', 'magnet', 'sector', 'whale'].every((k) =>
         hub.rows.includes(k),
       ) &&
-      removed.every((k) => !hub.rows.includes(k)),
+      removed.every((k) => !hub.rows.includes(k)) &&
+      !hub.rows.includes('news'),
     hub.rows.join(', '),
   );
   check(
@@ -497,8 +498,8 @@ const run = async () => {
   }));
   await dpage.screenshot({ path: `${OUT}/36-menu-desktop.png` });
   check(
-    '데스크톱: 메뉴 허브 17도구 + 자동매매 · 오버플로 0건',
-    desk.rows === 17 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
+    '데스크톱: 메뉴 허브 16행 도구 + 자동매매 · 오버플로 0건',
+    desk.rows === 16 && desk.auto === 1 && desk.autoBadge === '꺼짐' && !desk.overflow && desk.bottomHidden,
     JSON.stringify(desk),
   );
   await desktop.close();

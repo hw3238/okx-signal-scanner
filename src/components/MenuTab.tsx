@@ -18,7 +18,6 @@ import { TradeDnaTab } from './TradeDnaTab';
 import { LiquidationMagnet } from './LiquidationMagnet';
 import { SectorRadar } from './SectorRadar';
 import { WhaleTapeTab } from './WhaleTapeTab';
-import { NewsTab } from './NewsTab';
 import { AlertsTab } from './AlertsTab';
 import type { useAlertCenter } from '../lib/alertBridge';
 import type { HistoryRecord, MyTrade } from '../lib/storage';
@@ -45,7 +44,6 @@ export type MenuView =
   | 'surge'
   | 'peakShort'
   | 'whale'
-  | 'news'
   | 'magnet'
   | 'sector'
   | 'survival'
@@ -87,18 +85,9 @@ const GROUPS: Array<{ key: Exclude<CategoryKey, 'all'>; title: string; items: Me
         emoji: '🎯',
         title: '맞춤 알림 · 경제지표',
         desc: '지정가·RSI 알림 + 지표 예상치·롱숏 가이드',
-        tag: '알림 4종',
+        tag: '알림 3종',
         hot: true,
         keywords: '알림 푸시 지정가 경제지표 매크로 FOMC CPI NFP',
-      },
-      {
-        key: 'news',
-        emoji: '📰',
-        title: '실시간 코인 뉴스',
-        desc: '4개 피드 60초 갱신 · 호재·악재 자동 태그',
-        tag: '4개 피드',
-        hot: true,
-        keywords: '뉴스 속보 블록미디어 코인데스크',
       },
     ],
   },
@@ -302,7 +291,6 @@ const TITLES: Record<MenuView, string> = {
   surge: '급등 탐색기',
   peakShort: '고점 숏 탐지기',
   whale: '고래 체결 테이프',
-  news: '실시간 코인 뉴스',
   magnet: '청산 자석 레이더',
   sector: '섹터 자금 순환',
   survival: '포지션 생존 성적표',
@@ -399,7 +387,6 @@ export function MenuTab({
           />
         )}
         {view === 'whale' && <WhaleTapeTab exchange={exchange} state={state} />}
-        {view === 'news' && <NewsTab />}
         {view === 'magnet' && <LiquidationMagnet exchange={exchange} state={state} />}
         {view === 'sector' && <SectorRadar exchange={exchange} state={state} onRescan={onRescan} />}
         {view === 'dna' && <TradeDnaTab history={history} myTrades={myTrades} autoTrade={autoTrade} />}

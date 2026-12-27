@@ -63,8 +63,8 @@ const run = async () => {
     overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
   }));
   check(
-    '라이브 메뉴: 도구 15 + 자동매매·알트 = 17 · 🧠🧲🌊 카드',
-    hub.rows.length === 15 && hub.hero === '17' && hub.emojis.join('') === '🧠🧲🌊' && !hub.overflow,
+    '라이브 메뉴: 행 16 + 자동매매·알트 = 도구 18 · 🧠🧲🌊 카드',
+    hub.rows.length === 16 && hub.hero === '18' && hub.emojis.join('') === '🧠🧲🌊' && !hub.overflow,
     `${hub.rows.length}+1=${hub.hero} · ${hub.emojis.join('')}`,
   );
   await page.screenshot({ path: `${OUT}/162-live-menu-innovations.png` });

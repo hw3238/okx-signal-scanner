@@ -2,7 +2,7 @@
  * 🎯 맞춤 알림 & 📊 경제지표 분석 센터 (v1.5.8)
  *
  *  한 화면에서
- *   ① 백그라운드 폰 알림 4종(시그널·지정가/지표·경제지표·뉴스)을 켜고 끈다
+ *   ① 백그라운드 폰 알림 3종(시그널·지정가/지표·경제지표)을 켜고 끈다
  *   ② 코인·조건·목표값을 넣어 지정가/RSI/펀딩 알림을 만든다(네이티브 AlertStore 로 즉시 동기화)
  *   ③ 미국 주요 지표의 예상치·이전치·근거·롱/숏 시나리오와 남은 시간을 본다
  *  · 앱이 꺼져 있어도 알림이 오는 것은 APK v1.5.8+ 의 AlertMonitorService 가 맡는다.
@@ -64,16 +64,15 @@ const MACRO_FILTERS = [
 type MacroFilter = (typeof MACRO_FILTERS)[number]['key'];
 
 const CHANNEL_META: Array<{
-  key: 'signal' | 'custom' | 'macro' | 'news';
+  key: 'signal' | 'custom' | 'macro';
   emoji: string;
   title: string;
   desc: string;
-  testKind: 'signal' | 'custom' | 'macro' | 'news';
+  testKind: 'signal' | 'custom' | 'macro';
 }> = [
   { key: 'signal', emoji: '📈', title: '전략 시그널', desc: '앱을 꺼도 새 시그널을 감지해 알립니다', testKind: 'signal' },
   { key: 'custom', emoji: '🎯', title: '지정가 · 지표', desc: '내가 건 가격·RSI·펀딩 조건을 감시', testKind: 'custom' },
   { key: 'macro', emoji: '📊', title: '경제지표', desc: '발표 30분 전 예상치·롱숏 가이드', testKind: 'macro' },
-  { key: 'news', emoji: '📰', title: '코인 뉴스', desc: '호재·악재 기사가 뜨면 속보', testKind: 'news' },
 ];
 
 export function AlertsTab({ exchange, state, center }: Props) {

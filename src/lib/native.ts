@@ -123,7 +123,7 @@ interface AppShellPlugin {
   }): Promise<AlertServiceStatus>;
   /** 백그라운드 감시 서비스 상태 */
   alertStatus(): Promise<AlertServiceStatus>;
-  /** 테스트 알림 — 4개 채널(시그널·지정가·지표·뉴스) 중 하나로 폰 상단에 표시 */
+  /** 테스트 알림 — 3개 채널(시그널·지정가·지표) 중 하나로 폰 상단에 표시 */
   alertTest(options?: { kind?: string }): Promise<{ shown: boolean; channel?: string }>;
   /** 감시 중지 — 설정(마스터·조건)은 그대로 두고 서비스만 멈춘다(로그아웃 등) */
   alertsStop(): Promise<AlertServiceStatus>;

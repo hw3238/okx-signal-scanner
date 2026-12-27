@@ -61,7 +61,7 @@ const hub = await page.evaluate(() => ({
   alertChip: document.querySelector('[data-menu-chip="alert"]')?.textContent?.trim(),
   overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
 }));
-check('라이브 메뉴: 17도구 · 15행', hub.hero === '17' && hub.rows === 15, `${hub.hero} / ${hub.rows}`);
+check('라이브 메뉴: 18도구 · 16행', hub.hero === '18' && hub.rows === 16, `${hub.hero} / ${hub.rows}`);
 check(
   '라이브 메뉴: 그룹 4 · 칩 5',
   hub.groups.join('|') === '알림 · 시황|실전 레이더|리스크 · 계산기|분석 · 엔진' && hub.chips === 5,
