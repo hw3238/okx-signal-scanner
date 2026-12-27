@@ -6750,7 +6750,7 @@ textarea {
 
 .surge-kpis {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
 }
@@ -6793,9 +6793,9 @@ textarea {
 .segmented.surge-filters {
   margin-top: 12px;
   width: 100%;
-  /* 필터 5종을 390px 한 줄에 — 균등 5열 그리드로 카드 폭을 밀지 않는다. */
+  /* 필터 6종(전체·요건 4종·🐋 수상한 거래) — 3열 2줄 그리드로 라벨을 잘리지 않게 둔다. */
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -6818,6 +6818,171 @@ textarea {
 
 .segmented.surge-filters button.on i {
   color: var(--blue-2);
+}
+
+/* 🐋 수상한 거래 필터 — 다른 필터와 다른 색으로 눈에 띄게 */
+.segmented.surge-filters button.whale.on {
+  color: var(--accent, var(--blue-2));
+}
+
+/* 차트 외 근거 소스 상태 — ● 응답 / ○ 없음 */
+.surge-sources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.surge-sources-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.surge-sources i {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--sub);
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--card-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.surge-sources i.on {
+  color: var(--blue-2);
+}
+
+/* 🐋 카드 안 근거 블록 */
+.surge-whale-badge {
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  color: var(--blue-2);
+  background: var(--blue-soft);
+  padding: 2px 5px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.surge-score em {
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--sub);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.surge-card:not(.prime) .surge-score em {
+  color: var(--sub);
+}
+
+.surge-whale {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: var(--card-2);
+  border: 1px dashed var(--line-soft);
+}
+
+.surge-whale.on {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--blue) 35%, transparent);
+  background: var(--blue-soft);
+}
+
+.surge-whale-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.2px;
+  word-break: keep-all;
+}
+
+.surge-whale-head b {
+  color: var(--blue-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.surge-whale-head span {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--sub);
+  text-align: right;
+}
+
+.surge-whale ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.surge-whale li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.surge-whale-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.surge-whale-line b {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.2px;
+  word-break: keep-all;
+  min-width: 0;
+}
+
+.surge-whale-line em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--blue-2);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.surge-whale-emoji {
+  font-size: 11px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.surge-whale li p {
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+.surge-whale-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .surge-card {

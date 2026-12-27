@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.2.1 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.3.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,19 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.3.0 — 급등 탐색기 알트 전 종목 유니버스 · 🐋 수상한 거래 배지
+
+비트겟판 v1.7.2(`bbc625c`)의 급등 탐색기 두 기능을 OKX용으로 이식했다. **표시 계층만** 변경 — 주문 실행·차단 조건·자동매매(`autotrade.ts`·`browserAutoTrade.ts`·`useAutoTrade.ts`·`AutoTradeTab`·`App.tsx`의 `confirmQuickOrder`)은 한 줄도 바꾸지 않았다.
+
+- **알트 전 종목 유니버스** — `surgeUniverse` 의 24h 거래대금 `$500K` 하한과 상위 200컷을 없애고, OKX 실측 기준 **대형 메이저 30종**(BTC·ETH·SOL·XRP·DOGE·PEPE·NEAR·UNI·SUI·BNB·BCH·FIL·ADA·LTC·LINK·AVAX·ARB·DOT·INJ·ICP·XLM·HBAR·SHIB·ETC·OP·APT·TRX·ATOM·POL·RENDER)과 **스테이블**(USDC 등, `SURGE_STABLE_BASES`)을 뺀 **알트 전 종목**을 스캔한다(계약 목록 단계에서 토큰화 주식·지수·원자재·비USDT 는 그대로 제외). `1000PEPE` 같은 계약 단위 접두사는 `normalizeSurgeBase` 로 같은 코인으로 본다. 24h 거래대금 `$1M` 미만은 제외하지 않고 카드에 '호가 얇음' 경고만 붙인다(`SURGE_THIN_VOLUME`).
+  - **실측(2026-12-27 KST, 390×844 헤드리스·실 OKX API)**: 유니버스 알트 **171종 → 255종**(동시각 OKX 코인 286종 중 메이저 30·스테이블 1 제외, 종목 변동으로 255~257종) · 스캔 소요 **11.47초 → 23.58초**(60초 기본 갱신 주기 안) · API 호출 OKX **177 → 295회**(캔들 244 + 체결 49) + 차트 외 소스 77회(DexScreener 64 · CoinGecko 1 · 빗썸 1 · 환율 1) · 실패 종목 **0개** · 429/HTTP 오류 **0건**. 요청 게이트(62ms)는 그대로 두고 `PROBE_LIMIT=48` 로 묶어 60초 안에 들어옴을 확인했다.
+- **🐋 수상한 거래(차트 밖 수급)** — `src/engine/suspiciousFlow.ts`·`src/api/onchainRadar.ts`·`src/lib/surgeOi.ts` 신설, `SurgeExplorer` 에 3차 `whale` 단계(상위 후보 `PROBE_LIMIT=48` 종만 정밀 조회). 근거 9종: ① DEX 매수 쏠림(1H ≥20건 & 매수 ≥62%, 또는 5M ≥8건 & ≥75%) ② DEX 회전율(유동성 대비 1H 거래대금 ≥30%) ③ DexScreener 부스트 ④ 고래 체결(OKX 공개 체결 ≥20건·창 ≥1분, 대형 매수 ≥$1,000 & 비중 ≥60%, 연속 매수 ≥3건 가산) ⑤ 가격 보합 중 OI 축적 ⑥ 마이너스 펀딩 심화 ⑦ 빗썸 김프 ⑧ 국내 거래대금 집중 ⑨ CoinGecko 트렌딩. 한 소스가 실패하면 그 근거만 빼고 계속한다. 판정 상수 `SUSPICIOUS_FLAG_SCORE = 30`. DexScreener 검색이 400 으로 거절하는 1글자 심볼(`O`·`A`)은 호출하지 않는다.
+  - **점수·정렬 불변(Muse 합의 seq 184)** — `applySuspiciousFlow` 는 카드 맥락(`suspiciousSignals`·`suspiciousScore`·`suspiciousBonus`·`hasSuspicious`)만 붙이고 **급등 점수 `score`(6요건 100점)와 `rankSurgePicks` 정렬 순서는 바꾸지 않는다**(비트겟판과 달리 보너스를 `score` 에 더하지 않음). 참고 점수(0~15)는 카드에 **`참고 +N · 정렬 미반영`**(툴팁: 급등 점수·정렬 순위에는 반영하지 않습니다)과 블록 헤드 `참고 점수 +N (정렬 미반영)` 으로만 표기한다.
+  - **UI** — 필터에 `🐋 수상한 거래` 추가(6종, 3열 2줄 그리드), 카드 `🐋 수상한 거래` 배지·근거 블록(라벨·수치·상세·출처 링크), KPI `🐋 수상한 거래 포착`·`차트 외 근거` 소스 상태(DEX·고래 체결·빗썸·트렌딩).
+- **버전** — `package.json`·`public/version.json`·`src/lib/update.ts` `APP_VERSION` = 1.3.0, **versionCode 6 유지(APK 미재빌드)**. `npm run check:suspicious` 추가.
+
+검증: 단위 `check:surge` 112/112 · `check:suspicious` 60/60 · `check:okx` 188/188 · `check:autotrade` 394/394 · `check:stops` ALL PASS · `check:alerts` 79 · `check:settings` 18/18 · `check:okx-browser` 147/147 · `check:features` 34/34 · E2E `okx-browser-e2e` 49/49 · `autotrade-e2e` 189/189 · `settings-e2e` 31/31 · 390×844 헤드리스 UI 실측 19/19 · 전/후 실측(`work/cota-okx-v1.3.0-measure-before.json`·`-after.json`) · `npm run build`.
 
 ### v1.2.1 — 낡은 데이터 가드 · 진입 전 확인 요약 · 비용/R 배지
 

@@ -1,7 +1,7 @@
 {
   "name": "okx-signal-scanner",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
@@ -14,6 +14,7 @@
     "check:journal": "esbuild scripts/journal-check.ts --bundle --platform=node --format=esm --outfile=.tmp/journal-check.mjs --log-level=error && node .tmp/journal-check.mjs",
     "check:adoption": "esbuild scripts/adoption-check.ts --bundle --platform=node --format=esm --outfile=.tmp/adoption-check.mjs --log-level=error && node .tmp/adoption-check.mjs",
     "check:surge": "esbuild scripts/surge-check.ts --bundle --platform=node --format=esm --outfile=.tmp/surge-check.mjs --log-level=error && node .tmp/surge-check.mjs",
+    "check:suspicious": "esbuild scripts/suspicious-check.ts --bundle --platform=node --format=esm --outfile=.tmp/suspicious-check.mjs --log-level=error && node .tmp/suspicious-check.mjs",
     "check:propr": "esbuild scripts/propr-check.ts --bundle --platform=node --format=esm --outfile=.tmp/propr-check.mjs --log-level=error && node .tmp/propr-check.mjs",
     "check:realtime": "esbuild scripts/realtime-check.ts --bundle --platform=node --format=esm --outfile=.tmp/realtime-check.mjs --log-level=error && node .tmp/realtime-check.mjs",
     "check:alerts": "esbuild scripts/alerts-check.ts --bundle --platform=node --format=esm --outfile=.tmp/alerts-check.mjs --log-level=error && node .tmp/alerts-check.mjs",
