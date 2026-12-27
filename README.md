@@ -9,7 +9,7 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 | 웹 | <https://hw3238.github.io/okx-signal-scanner/> |
 | APK | <https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk> |
 | 패키지 | `com.cota.okx` · 앱 이름 `COTA OKX` |
-| 버전 | 1.3.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
+| 버전 | 1.4.0 웹 · APK 1.1.4 (versionCode 6, 네이티브 변경 없음) |
 
 ## 핵심 기능
 
@@ -22,6 +22,16 @@ COTA(비트겟판)의 전략·리스크·자동매매 로직을 **그대로** �
 - 반익절 뒤 **본절 SL 이동**(거래소 알고 주문 amend)
 - 🪙 알트코인 시그널 탭(주요 20종 제외 · $1M+ · 상위 50)
 - 메뉴 19개 도구 — v1.1.0에서 6종 정리 · OKX 전용 4종 + 🪂 고점 숏 탐지기(v1.1.1)
+
+### v1.4.0 — 기록 CSV 내보내기 · 🔗 상관 노출 경고 배지
+
+**표시 계층만** 추가 — 주문 실행·차단 조건·자동매매(`autotrade.ts`·`browserAutoTrade.ts`·`useAutoTrade.ts`·`AutoTradeTab`·`App.tsx`의 `confirmQuickOrder`)은 한 줄도 바꾸지 않았다. APK 재빌드 없음(`versionCode 6` 유지).
+
+- **📄 기록 CSV 내보내기** — `src/lib/csvExport.ts` 신설. `HistoryTab` 요약 카드에 `⬇ CSV 내보내기` 버튼(`data-csv-export`)을 추가하고, 지금 선택한 범위·필터·검색이 적용된 목록을 `cota-okx-history-YYYY-MM-DD.csv`(KST 날짜)로 내려받는다. **UTF-8 BOM(`\uFEFF`)을 맨 앞에 붙여** 엑셀에서 한글 컬럼(감지 시각·종목·코인·타임프레임·방향·전략 ID·전략·진입가·손절가·목표가·손익비(RR)·손절폭(%)·상태·결과(R)·경과 봉·배율·내 진입·내 진입 시각·복기)이 깨지지 않는다. 쉼표·따옴표·개행은 RFC 4180 방식으로 이스케이프(따옴표 두 번 반복)하고, `=`·`+`·`-`·`@`(탭·CR 포함)로 시작하는 **문자열** 셀에는 `'` 를 붙이는 수식 인젝션 가드를 적용한다. **숫자 셀(음수 −0.5 등)은 그대로 둔다.** 빈 목록은 BOM + 헤더 한 줄. 내 진입 기록(`MyTrade`)의 진입 시각·복기 메모도 signalKey 로 붙여 내보낸다.
+- **🔗 상관 노출 경고 배지(표시 전용)** — `src/lib/correlation.ts` 신설, 기존 `src/lib/calc.ts` 의 `pearson`·`returnsOf` 를 그대로 재사용한다. **진행 중 시그널(스캐너 카드)** 과 **기록 탭의 진행 중 추적 기록(내 진입 포함)** 에서 같은 방향(롱끼리/숏끼리) 종목 쌍을 최근 120봉 종가 수익률로 비교해 **|r| ≥ 0.70 주의(황색) / |r| ≥ 0.85 강한 상관(빨강)** 배지 `🔗 상관 노출 · 같은 방향 r=0.82 (BTC·ETH)` 를 카드·목록·요약 칩(`🔗 상관 노출 N`)과 기록 탭 경고 패널(`data-corr-panel`)에 표시한다. 반대 방향(롱·숏) 쌍, 종목 1개 이하, 종가 12개 미만은 경고하지 않는다. 같은 심볼이 여러 타임프레임에 있으면 캔들이 가장 긴 시리즈 하나만 쓴다. **자동 차단·주문 경로와 연결하지 않았다**(상관 모듈은 `calc.ts` 만 import · 주문/차단/자동매매 모듈이 상관 모듈을 참조하지 않음을 단위 테스트가 정적 단언). 카드 배지 툴팁에 "표시 전용(주문·차단에 영향 없음)" 명시. 기록 탭은 현재 스캔 시그널 캔들 → 최근 캔들 캐시(24h) 순으로 종가를 찾는다.
+- **버전** — `package.json`·`public/version.json`·`src/lib/update.ts` `APP_VERSION` = 1.4.0, **versionCode 6 유지(APK 미재빌드)**. `npm run check:csv` · `npm run check:corr` 추가.
+
+검증: 단위 `check:csv` 28/28 · `check:corr` 28/28 · `check:okx` 188/188 · `check:surge` 112/112 · `check:suspicious` 60/60 · `check:autotrade` 394/394 · `check:stops` ALL PASS · `check:alerts` 79건 · `check:settings` 18/18 · `check:okx-browser` 147/147 · `check:features` 34/34 · `npm run build` · 390×844 헤드리스 UI 실측(CSV 버튼·상관 배지).
 
 ### v1.3.0 — 급등 탐색기 알트 전 종목 유니버스 · 🐋 수상한 거래 배지
 

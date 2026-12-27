@@ -9,6 +9,7 @@ import { fmtPct, fmtPrice, fmtRR, fmtSendTime, sideFullLabel, stateLabel, tfLabe
 import { fmtUsdAmount, recommendLeverage } from '../lib/profile';
 import { ARMED_BADGE } from '../lib/scannerView';
 import { COST_R_ASSUMPTION, costROf } from '../lib/entryGuard';
+import { corrWarningTitle, type CorrWarning } from '../lib/correlation';
 import { ACCOUNT_UNLINKED_HINT, fmtUsdtBalance, type AccountBase } from '../lib/account';
 import {
   copyPriceText,
@@ -59,6 +60,8 @@ interface Props {
   dataAge?: { level: 'stale' | 'danger'; ageMin: number } | null;
   /** 카드 상단 보조 배지(예: 🐶 밈 · 24h $46M · +12.4%) — 알트 화면에서만 쓴다 */
   badges?: string[];
+  /** 🔗 상관 노출 경고 — 같은 방향 종목 쌍 |r| ≥ 0.70. 표시 전용(주문·차단과 무관) */
+  correlation?: CorrWarning[];
   /** ⚖️ OKX 롱/숏 편향 — 개미 계좌 비율 기준(고래 자금과 엇갈리면 경고) */
   bias?: {
     longPct: number;
@@ -91,6 +94,7 @@ export function SignalCard({
   armedRestored = false,
   dataAge = null,
   badges = [],
+  correlation = [],
   bias = null,
 }: Props) {
   const { entry, target, stop, eq, price } = signal;
@@ -226,6 +230,27 @@ export function SignalCard({
           {badges.map((b) => (
             <span key={b} className="card-tag">
               {b}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {correlation.length > 0 && (
+        <div
+          className="corr-row"
+          data-corr-row
+          data-corr-level={correlation.some((w) => w.level === 'strong') ? 'strong' : 'caution'}
+        >
+          {correlation.map((w) => (
+            <span
+              key={w.key}
+              className={`corr-pill ${w.level}`}
+              data-corr-pill
+              data-corr-level={w.level}
+              data-corr-r={w.absR.toFixed(2)}
+              title={corrWarningTitle(w)}
+            >
+              {w.label}
             </span>
           ))}
         </div>

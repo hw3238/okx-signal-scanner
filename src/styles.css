@@ -12687,3 +12687,98 @@ textarea {
   border: 1px solid var(--line-soft);
   white-space: nowrap;
 }
+
+/* =========================================================================
+   v1.4.0 — 📄 CSV 내보내기 · 🔗 상관 노출 경고 배지 (표시 전용)
+   ========================================================================= */
+
+.summary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ghost-btn.csv-btn {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft);
+}
+
+.ghost-btn.csv-btn:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.counter.corr {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.counter.corr.strong {
+  background: var(--down-soft);
+  color: var(--down);
+}
+
+.corr-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.corr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  line-height: 1.3;
+  padding: 4px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.corr-pill.caution {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border: 1px solid color-mix(in srgb, var(--amber) 48%, transparent);
+}
+
+.corr-pill.strong {
+  color: #fff;
+  background: var(--down);
+  border: 1px solid var(--down);
+}
+
+.corr-pill.item {
+  margin-top: 5px;
+  white-space: normal;
+}
+
+.corr-note {
+  margin: 6px 0 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--sub);
+  word-break: keep-all;
+}
+
+.corr-panel .panel-head {
+  margin-bottom: 2px;
+}
+
+@media (max-width: 420px) {
+  .summary-top {
+    flex-wrap: wrap;
+  }
+  .summary-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

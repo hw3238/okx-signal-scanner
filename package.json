@@ -1,7 +1,7 @@
 {
   "name": "okx-signal-scanner",
   "private": true,
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
@@ -26,6 +26,8 @@
     "check:exchange-e2e": "node scripts/exchange-e2e.mjs",
     "check:journal-e2e": "node scripts/journal-e2e.mjs",
     "check:features": "node scripts/features-check.mjs",
+    "check:csv": "esbuild scripts/csv-check.ts --bundle --platform=node --format=esm --outfile=.tmp/csv-check.mjs --log-level=error && node .tmp/csv-check.mjs",
+    "check:corr": "esbuild scripts/corr-check.ts --bundle --platform=node --format=esm --outfile=.tmp/corr-check.mjs --log-level=error && node .tmp/corr-check.mjs",
     "check:surge-e2e": "node scripts/surge-e2e.mjs",
     "check:autotrade": "esbuild scripts/autotrade-check.ts --bundle --platform=node --format=esm --outfile=.tmp/autotrade-check.mjs --log-level=error && node .tmp/autotrade-check.mjs",
     "check:armed": "esbuild scripts/scanner-armed-check.ts --bundle --platform=node --format=esm --outfile=.tmp/scanner-armed-check.mjs --log-level=error && node .tmp/scanner-armed-check.mjs",

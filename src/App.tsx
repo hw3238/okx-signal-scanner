@@ -32,6 +32,7 @@ import { positionSummariesOf } from './lib/accountSync';
 import { pickJournalTrades, tradesFromJournal } from './lib/tradeDnaSource';
 import { gateStage } from './lib/gate';
 import { dataAgeFromState, entryConfirmText } from './lib/entryGuard';
+import { readCandles } from './lib/scanCache';
 import { peekFunding } from './api/okx';
 
 type Tab = TabKey;
@@ -118,6 +119,24 @@ export default function App() {
     for (const c of state.contracts) map.set(c.symbol, c);
     return map;
   }, [state.contracts]);
+
+  /** 🔗 기록 탭 상관 노출 경고용 종가 — 현재 스캔 시그널의 캔들, 없으면 최근 캔들 캐시(24h)에서 찾는다. 표시 전용. */
+  const closesByKey = useMemo(() => {
+    const map = new Map<string, number[]>();
+    for (const s of state.signals) {
+      if (s.candles?.length) map.set(`${s.symbol}|${s.tf}`, s.candles.map((c) => c.c));
+    }
+    return map;
+  }, [state.signals]);
+  const closesForHistory = useCallback(
+    (symbol: string, tf: '1H' | '4H'): number[] | null => {
+      const fromScan = closesByKey.get(`${symbol}|${tf}`);
+      if (fromScan && fromScan.length > 0) return fromScan;
+      const cached = readCandles(exchange ?? 'okx', symbol, tf, 24 * 60 * 60 * 1000);
+      return cached && cached.length > 0 ? cached.map((c) => c.c) : null;
+    },
+    [closesByKey, exchange],
+  );
 
   /** 🧠 매매 DNA·연패 쿨다운의 기준 기록 — 내 진입이 있으면 그것, 없으면 시그널 복기(DNA 화면과 동일) */
   const cooldownTrades = useMemo(
@@ -584,6 +603,7 @@ export default function App() {
             account={autoTrade.accountBase}
             riskPct={settings.riskPct}
             myTrades={myTrades.entries}
+            closesFor={closesForHistory}
             onToggleMyTrade={myTrades.toggle}
             onMemo={myTrades.setMemo}
             onClearMyTrades={myTrades.clear}

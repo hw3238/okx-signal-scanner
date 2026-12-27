@@ -11,6 +11,14 @@ import {
   tradesIn,
 } from '../lib/journal';
 import { fmtDateTime, fmtPct, fmtPrice, stateLabel, tfLabel } from '../lib/format';
+import { buildHistoryCsv, historyCsvFilename } from '../lib/csvExport';
+import {
+  CORR_MIN_CLOSES,
+  corrWarningTitle,
+  correlationBySymbol,
+  sameSideCorrelationWarnings,
+  type CorrSeries,
+} from '../lib/correlation';
 import { resolveRiskPct } from '../lib/orderCockpit';
 import { fmtUsdAmount } from '../lib/profile';
 import { fmtUsdtBalance, type AccountBase } from '../lib/account';
@@ -38,6 +46,8 @@ interface Props {
   riskPct?: number | null;
   /** 내 진입으로 표시한 시그널 */
   myTrades: MyTrade[];
+  /** 🔗 상관 노출 경고용 종가 시리즈(진행 중 기록의 종목·타임프레임) — 없으면 경고를 생략한다 */
+  closesFor?: (symbol: string, tf: HistoryRecord['tf']) => number[] | null;
   onToggleMyTrade: (key: string) => void;
   onMemo: (key: string, memo: string) => void;
   onClearMyTrades: () => void;
@@ -53,6 +63,7 @@ export function HistoryTab({
   account,
   riskPct = null,
   myTrades,
+  closesFor,
   onToggleMyTrade,
   onMemo,
   onClearMyTrades,
@@ -112,6 +123,36 @@ export function HistoryTab({
   const list = matched.slice(0, visible);
   const remaining = matched.length - list.length;
 
+  /** 🔗 상관 노출 경고 — 지금 보고 있는 범위의 '진행 중' 기록 중 같은 방향(롱끼리/숏끼리) 종목 쌍. 표시 전용. */
+  const corrWarnings = useMemo(() => {
+    if (!closesFor) return [];
+    const openItems: CorrSeries[] = [];
+    const seen = new Set<string>();
+    for (const h of view) {
+      if (h.state !== 'open' || seen.has(h.symbol)) continue;
+      const closes = closesFor(h.symbol, h.tf);
+      if (!closes || closes.length < CORR_MIN_CLOSES) continue;
+      seen.add(h.symbol);
+      openItems.push({ symbol: h.symbol, base: h.base, side: h.side, closes });
+    }
+    return sameSideCorrelationWarnings(openItems);
+  }, [view, closesFor]);
+  const corrBySymbol = useMemo(() => correlationBySymbol(corrWarnings), [corrWarnings]);
+
+  /** 📄 CSV 내보내기 — 지금 필터·검색이 적용된 목록 그대로. UTF-8 BOM 포함. */
+  const exportCsv = () => {
+    const csv = buildHistoryCsv(matched, { myTrades });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = historyCsvFilename();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const filterLabels: [Filter, string][] = [
     ['all', '전체'],
     ['win', '목표 달성'],
@@ -134,15 +175,31 @@ export function HistoryTab({
                   `${leverage}x 수익률`}
             </div>
           </div>
-          {mode === 'mine' && myTrades.length > 0 ? (
-            <button className="ghost-btn" onClick={onClearMyTrades}>
-              내 진입 비우기
+          <div className="summary-actions">
+            <button
+              type="button"
+              className="ghost-btn csv-btn"
+              data-csv-export
+              disabled={matched.length === 0}
+              onClick={exportCsv}
+              title={
+                matched.length === 0
+                  ? '내보낼 기록이 없습니다'
+                  : `현재 목록 ${matched.length}건을 CSV로 내려받습니다 — UTF-8 BOM · 엑셀에서 한글 안 깨짐 · 쉼표/따옴표/개행 이스케이프 · 수식 인젝션 가드`
+              }
+            >
+              ⬇ CSV 내보내기
             </button>
-          ) : mode === 'all' && all.length > 0 ? (
-            <button className="ghost-btn" onClick={onClear}>
-              기록 초기화
-            </button>
-          ) : null}
+            {mode === 'mine' && myTrades.length > 0 ? (
+              <button className="ghost-btn" onClick={onClearMyTrades}>
+                내 진입 비우기
+              </button>
+            ) : mode === 'all' && all.length > 0 ? (
+              <button className="ghost-btn" onClick={onClear}>
+                기록 초기화
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="segmented trade-mode" role="group" aria-label="기록 범위">
@@ -257,6 +314,34 @@ export function HistoryTab({
         </div>
       </section>
 
+      {corrWarnings.length > 0 && (
+        <section className="panel corr-panel" data-corr-panel data-corr-count={corrWarnings.length}>
+          <div className="panel-head">
+            <h3>🔗 상관 노출 경고</h3>
+            <span className="panel-note">
+              진행 중 · 같은 방향 |r| ≥ 0.70 주의 / ≥ 0.85 강한 상관 · 표시 전용
+            </span>
+          </div>
+          <div className="corr-row">
+            {corrWarnings.map((w) => (
+              <span
+                key={w.key}
+                className={`corr-pill ${w.level}`}
+                data-corr-pill
+                data-corr-level={w.level}
+                data-corr-r={w.absR.toFixed(2)}
+                title={corrWarningTitle(w)}
+              >
+                {w.label}
+              </span>
+            ))}
+          </div>
+          <p className="corr-note">
+            같은 방향 포지션이 함께 움직이면 손실이 겹칠 수 있습니다. 경고만 표시하며 주문·차단에는 관여하지 않습니다.
+          </p>
+        </section>
+      )}
+
       <section className="panel equity-panel">
         <div className="panel-head">
           <h3>📈 누적 R 수익곡선</h3>
@@ -325,6 +410,19 @@ export function HistoryTab({
                     {fmtDateTime(h.detectedAt)} 감지 · 손절가 거리 {h.riskPct ? `${h.riskPct.toFixed(2)}%` : '-'}
                     {mineEntry && mineEntry.enteredAt > 0 ? ` · 내 진입 ${fmtDateTime(mineEntry.enteredAt)}` : ''}
                   </div>
+                  {h.state === 'open' &&
+                    (corrBySymbol.get(h.symbol) ?? []).map((w) => (
+                      <span
+                        key={w.key}
+                        className={`corr-pill item ${w.level}`}
+                        data-corr-pill
+                        data-corr-level={w.level}
+                        data-corr-r={w.absR.toFixed(2)}
+                        title={corrWarningTitle(w)}
+                      >
+                        {w.label}
+                      </span>
+                    ))}
                 </div>
                 <div className="h-result">
                   <b className={tone(h.r)}>

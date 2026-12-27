@@ -13,6 +13,11 @@ import {
 import type { Settings } from '../lib/storage';
 import { signalKey, type MyTrade } from '../lib/storage';
 import { recommendLeverage } from '../lib/profile';
+import {
+  CORR_MIN_CLOSES,
+  correlationBySymbol,
+  sameSideCorrelationWarnings,
+} from '../lib/correlation';
 import type { AccountBase } from '../lib/account';
 import { EXCHANGES, marketSourceLabel, type Exchange } from '../lib/exchange';
 import { readCandles } from '../lib/scanCache';
@@ -230,6 +235,26 @@ export function ScannerTab({
     [baseSignals, armedDisplays, viewFilter, favOnly, favoriteRows],
   );
 
+  /**
+   * 🔗 상관 노출 경고 — 진행 중 시그널 중 같은 방향(롱끼리/숏끼리) 종목 쌍 |r| ≥ 0.70.
+   *  · `lib/calc.ts` 피어슨 상관 재사용 · **표시 전용**(주문·차단·자동매매 경로와 무관).
+   */
+  const corrWarnings = useMemo(
+    () =>
+      sameSideCorrelationWarnings(
+        openSignals
+          .filter((s) => s.asset === 'crypto' && s.candles.length >= CORR_MIN_CLOSES)
+          .map((s) => ({
+            symbol: s.symbol,
+            base: s.base,
+            side: s.side,
+            closes: s.candles.map((c) => c.c),
+          })),
+      ),
+    [openSignals],
+  );
+  const corrBySymbol = useMemo(() => correlationBySymbol(corrWarnings), [corrWarnings]);
+
   /** 감시 중인 시그널 — 화면 범위(자산·타임프레임·검색) 안에서 몇 장이 보이는지 */
   const armedShown = filtered.filter((r) => r.armed).length;
   const armedCount = armedDisplays.length;
@@ -341,6 +366,15 @@ export function ScannerTab({
           </span>
           <span className="counter alt">평균 {fmtPct(avgRoi)}</span>
           {mineKeys.size > 0 && <span className="counter mine">📌 내 진입 {mineKeys.size}</span>}
+          {corrWarnings.length > 0 && (
+            <span
+              className={`counter corr${corrWarnings[0].level === 'strong' ? ' strong' : ''}`}
+              data-corr-count={corrWarnings.length}
+              title="같은 방향 진행 중 종목 쌍의 수익률 상관 |r| ≥ 0.70 — 표시 전용(주문·차단에 영향 없음)"
+            >
+              🔗 상관 노출 {corrWarnings.length}
+            </span>
+          )}
           {armedCount > 0 && (
             <span
               className="counter armed"
@@ -558,6 +592,7 @@ export function ScannerTab({
             quickOrderBusy={!!quickOrderSymbol && quickOrderSymbol === row.signal.symbol}
             badges={signalBadges?.(row.signal)}
             bias={biasMap.get(row.signal.symbol) ?? null}
+            correlation={row.signal.state === 'open' ? corrBySymbol.get(row.signal.symbol) ?? [] : []}
           />
         ))}
 
