@@ -1,0 +1,8 @@
+{
+  "versionCode": 6,
+  "versionName": "1.4.1",
+  "apk": "https://github.com/hw3238/okx-signal-scanner/releases/latest/download/okx-cota-scanner.apk",
+  "web": "https://hw3238.github.io/okx-signal-scanner/",
+  "notes": "실시간 코인 뉴스 제거 — 메뉴의 📰 실시간 코인 뉴스 화면, 시황 탭 바로가기, 설정·알림 센터의 코인 뉴스 속보 알림 채널을 앱에서 완전히 제거했습니다. 경제지표·지정가·RSI·펀딩·시그널 알림과 자동매매·주문 실행 경로는 변경 없습니다(APK 재빌드 없음 · versionCode 6 유지).",
+  "version": "1.4.1"
+}
